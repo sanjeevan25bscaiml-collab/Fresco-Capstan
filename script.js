@@ -631,6 +631,29 @@
   let dragMoved = false;
   let hoveredNode = null;
   let nearestSnapSlot = null;
+  let railConflicts = [];
+  let winchStalled = false;
+
+  function detectRailChargeConflicts() {
+    const conflicts = [];
+    for (let i = 0; i < capstanNodes.length; i++) {
+      for (let j = i + 1; j < capstanNodes.length; j++) {
+        const a = capstanNodes[i];
+        const b = capstanNodes[j];
+        if (!a.slot || !b.slot) continue;
+        if (a.slot.railId === b.slot.railId && a.charge === b.charge) {
+          conflicts.push({ a, b, railId: a.slot.railId });
+        }
+      }
+    }
+    railConflicts = conflicts;
+    winchStalled = conflicts.length > 0;
+    if (winchStalled) {
+      for (const node of capstanNodes) {
+        node.windEnergy = 0;
+      }
+    }
+  }
 
   function getCanvasCoords(evt) {
     const rect = canvas.getBoundingClientRect();
@@ -706,6 +729,11 @@
   });
 
   function triggerRatchetClick(node) {
+    if (winchStalled) {
+      // Visual buzz only while winch is stalled by same-charge conflict
+      node.clickFlash = 0.85;
+      return;
+    }
     // Rotate one 60° ratchet tooth clockwise
     node.targetAngle += Math.PI / 3;
     // Wind up rope tension & deliver an immediate rightward haul impulse
@@ -731,6 +759,7 @@
         draggingNode.x = draggingNode.slot.x;
         draggingNode.y = draggingNode.slot.y;
       }
+      detectRailChargeConflicts();
     }
     draggingNode = null;
     nearestSnapSlot = null;
@@ -941,12 +970,73 @@
       if (node.clickFlash > 0) {
         node.clickFlash = Math.max(0, node.clickFlash - dt * 3.8);
       }
-      if (node.windEnergy > 0) {
+      if (!winchStalled && node.windEnergy > 0) {
         totalHaulForce += node.windEnergy * 88;
         node.windEnergy = Math.max(0, node.windEnergy - dt * 0.85);
       }
     }
-    return totalHaulForce;
+    return winchStalled ? 0 : totalHaulForce;
+  }
+
+  function drawSparkWarning(t) {
+    if (!winchStalled) return;
+
+    ctx.save();
+    for (const conflict of railConflicts) {
+      const { a, b } = conflict;
+      const x1 = a.x;
+      const y1 = a.y;
+      const x2 = b.x;
+      const y2 = b.y;
+
+      // Pulsing amber/crimson warning halo around both conflicting nodes
+      const pulse = 0.55 + 0.45 * Math.sin(t * 14);
+      for (const n of [a, b]) {
+        ctx.strokeStyle = `rgba(224, 92, 38, ${0.45 + pulse * 0.45})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.r + 6 + pulse * 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Jagged flickering electric spark arc along the rail segment
+      const segs = 12;
+      const drawArc = (color, width, jitter) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        for (let i = 1; i < segs; i++) {
+          const frac = i / segs;
+          const px = x1 + (x2 - x1) * frac;
+          const py = y1 + (y2 - y1) * frac + Math.sin(t * 36 + i * 4.7) * jitter;
+          ctx.lineTo(px, py);
+        }
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      };
+      drawArc(`rgba(232, 108, 36, ${0.65 + pulse * 0.3})`, 5, 11);
+      drawArc("#fff4c4", 2, 7);
+    }
+
+    // Parchment-framed warning banner at top center
+    const bw = 310;
+    const bh = 32;
+    const bx = (W - bw) * 0.5;
+    const by = 42;
+    ctx.fillStyle = "rgba(88, 28, 16, 0.92)";
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = "#f2c15a";
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(bx, by, bw, bh);
+
+    ctx.fillStyle = "#fff1c9";
+    ctx.font = 'bold 13px "Palatino Linotype", Georgia, serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("⚠ SAME CHARGE ON RAIL — WINCH STALLED", W * 0.5, by + bh * 0.5 + 0.5);
+
+    ctx.restore();
   }
 
   function drawHaulRopes() {
@@ -1326,6 +1416,7 @@
     drawScaffoldRails();
     drawHaulRopes();
     drawCapstanNodes();
+    drawSparkWarning(t);
     drawRiverChannel(t);
     drawTargetDock(t);
     drawBarge(t);
