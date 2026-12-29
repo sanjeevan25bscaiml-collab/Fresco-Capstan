@@ -709,6 +709,7 @@
       localPlaster: 30,
       localDry: false,
       inSunZone: false,
+      jamTimer: 0,
       accent: CHARGE_STYLES[charge].accent
     };
   }
@@ -934,9 +935,97 @@
     canvas.style.cursor = hoveredNode ? (isNodeLocked(hoveredNode) ? "pointer" : "grab") : "default";
   });
 
+  // Periodic falling plaster dust hazard targeting a random rail slot
+  let dustSpawnTimer = 5.0;
+  let activeDustHazard = null; // { slot, warnTimer, maxWarn }
+  let dustBurstTimer = 0;
+  let dustBurstSlot = null;
+
+  function updatePlasterDustHazard(dt) {
+    if (dustBurstTimer > 0) {
+      dustBurstTimer = Math.max(0, dustBurstTimer - dt);
+    }
+    if (barge.docked || levelComplete) return;
+
+    if (!activeDustHazard) {
+      dustSpawnTimer -= dt;
+      if (dustSpawnTimer <= 0 && railSlots.length > 0) {
+        const slot = railSlots[Math.floor(Math.random() * railSlots.length)];
+        activeDustHazard = { slot, warnTimer: 2.2, maxWarn: 2.2 };
+      }
+      return;
+    }
+
+    activeDustHazard.warnTimer -= dt;
+    if (activeDustHazard.warnTimer <= 0) {
+      // Plaster clump drops onto the slot!
+      const targetSlot = activeDustHazard.slot;
+      dustBurstSlot = targetSlot;
+      dustBurstTimer = 0.7;
+
+      const victim = capstanNodes.find((n) => n.slot === targetSlot);
+      if (victim) {
+        victim.jamTimer = 3.0;
+        victim.windEnergy = 0;
+        victim.clickFlash = 0.9;
+      }
+
+      activeDustHazard = null;
+      dustSpawnTimer = 6.5;
+    }
+  }
+
+  function drawPlasterDustHazard(t) {
+    ctx.save();
+    if (activeDustHazard) {
+      const { slot, warnTimer, maxWarn } = activeDustHazard;
+      const frac = 1 - Math.max(0, warnTimer / maxWarn);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 16);
+
+      // Falling dust streaks descending from above onto the target slot
+      ctx.strokeStyle = `rgba(235, 222, 196, ${0.35 + frac * 0.45})`;
+      ctx.lineWidth = 1.6;
+      for (let i = -2; i <= 2; i++) {
+        const dx = slot.x + i * 7;
+        const dropY = 58 + frac * (slot.y - 72) + ((i * 19 + t * 90) % 24);
+        if (dropY < slot.y) {
+          ctx.beginPath();
+          ctx.moveTo(dx, dropY - 12);
+          ctx.lineTo(dx, dropY);
+          ctx.stroke();
+        }
+      }
+
+      // Pulsing warning ring on the slot
+      ctx.strokeStyle = `rgba(218, 92, 42, ${0.45 + pulse * 0.45})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(slot.x, slot.y, 18 + (1 - frac) * 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Small downward marker above the slot
+      ctx.fillStyle = "#9e331b";
+      ctx.font = 'bold 10px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = "center";
+      ctx.fillText("▼ DUST", slot.x, slot.y - 34);
+    }
+
+    // Brief dust puff burst right after impact
+    if (dustBurstTimer > 0 && dustBurstSlot) {
+      const a = dustBurstTimer / 0.7;
+      ctx.fillStyle = `rgba(236, 224, 198, ${a * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(dustBurstSlot.x, dustBurstSlot.y, 14 + (1 - a) * 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function triggerRatchetClick(node) {
-    if (winchStalled || ropeSnapTimer > 0) {
-      // Visual buzz only while winch is stalled or recovering from a rope snap
+    if (winchStalled || ropeSnapTimer > 0 || node.jamTimer > 0) {
+      // Visual buzz only while stalled, snapped, or jammed by falling plaster dust
       node.clickFlash = 0.85;
       return;
     }
@@ -1242,6 +1331,19 @@
         }
       }
 
+      // Jammed overlay when hit by falling plaster dust (3s ratchet jam)
+      if (node.jamTimer > 0) {
+        ctx.fillStyle = "rgba(86, 62, 42, 0.58)";
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fff1c9";
+        ctx.font = 'bold 8px "Palatino Linotype", Georgia, serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`JAM ${node.jamTimer.toFixed(1)}s`, 0, r + 11);
+      }
+
       // Small iron ratchet pawl on the upper rim
       ctx.save();
       const pawlKick = node.clickFlash * 0.25;
@@ -1287,9 +1389,12 @@
       const diff = node.targetAngle - node.angle;
       node.angle += diff * Math.min(1, dt * 14);
 
-      // Decay click flash & winding tension
+      // Decay click flash, jam timer & winding tension
       if (node.clickFlash > 0) {
         node.clickFlash = Math.max(0, node.clickFlash - dt * 3.8);
+      }
+      if (node.jamTimer > 0) {
+        node.jamTimer = Math.max(0, node.jamTimer - dt);
       }
       // Update local plaster drying (2x faster inside sunlit FAST DRY zones)
       node.inSunZone = isNodeInFastDryZone(node);
@@ -2119,6 +2224,7 @@
 
     updatePlasterTimer(dt);
     updateRiverCurrent(dt);
+    updatePlasterDustHazard(dt);
     const haulForce = updateCapstans(dt);
     updateBarge(dt, haulForce);
 
@@ -2129,6 +2235,7 @@
     drawGoldenMosaicLinks(t);
     drawHaulRopes();
     drawCapstanNodes();
+    drawPlasterDustHazard(t);
     drawSparkWarning(t);
     drawRiverChannel(t);
     drawTargetDock(t);
