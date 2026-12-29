@@ -794,6 +794,28 @@
   let railConflicts = [];
   let winchStalled = false;
 
+  // Rope tension gauge (0..100); over-clicking during a current spike snaps the rope
+  let ropeTension = 0;
+  let ropeSnapTimer = 0;
+  const CURRENT_SPIKE_THRESHOLD = 48;
+
+  function isCurrentSpiking() {
+    return currentForce < -CURRENT_SPIKE_THRESHOLD;
+  }
+
+  function triggerRopeSnap() {
+    ropeTension = 0;
+    ropeSnapTimer = 1.6;
+    for (const node of capstanNodes) {
+      node.windEnergy = 0;
+      node.clickFlash = 0.7;
+    }
+    // Reset the barge slightly leftward when the rope snaps
+    barge.x = Math.max(28, barge.x - 110);
+    barge.vx = -22;
+    barge.docked = false;
+  }
+
   function detectRailChargeConflicts() {
     const conflicts = [];
     for (let i = 0; i < capstanNodes.length; i++) {
@@ -893,8 +915,8 @@
   });
 
   function triggerRatchetClick(node) {
-    if (winchStalled) {
-      // Visual buzz only while winch is stalled by same-charge conflict
+    if (winchStalled || ropeSnapTimer > 0) {
+      // Visual buzz only while winch is stalled or recovering from a rope snap
       node.clickFlash = 0.85;
       return;
     }
@@ -903,6 +925,15 @@
     // Wind up rope tension & deliver an immediate rightward haul impulse
     node.windEnergy = Math.min(2.6, node.windEnergy + 1.0);
     node.clickFlash = 1.0;
+
+    // Clicking raises rope tension—much faster when the river current is spiking!
+    const spikeBonus = isCurrentSpiking() ? 18 : 0;
+    ropeTension += 14 + spikeBonus;
+    if (ropeTension >= 100) {
+      triggerRopeSnap();
+      return;
+    }
+
     if (!barge.docked) {
       barge.vx += 24;
     }
@@ -1222,6 +1253,14 @@
   }
 
   function updateCapstans(dt) {
+    // Relax rope tension over time & tick down snap recovery timer
+    if (ropeSnapTimer > 0) {
+      ropeSnapTimer = Math.max(0, ropeSnapTimer - dt);
+    } else if (ropeTension > 0) {
+      const relaxRate = isCurrentSpiking() ? 11 : 22;
+      ropeTension = Math.max(0, ropeTension - dt * relaxRate);
+    }
+
     let totalHaulForce = 0;
     for (const node of capstanNodes) {
       // Smoothly ease the wheel rotation toward the next ratchet tooth
@@ -1311,6 +1350,23 @@
   }
 
   function drawHaulRopes() {
+    if (ropeSnapTimer > 0) {
+      // Brief visual recoil of snapped rope stubs from each capstan
+      ctx.save();
+      ctx.strokeStyle = "#d9b678";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      for (const node of capstanNodes) {
+        const recoil = ropeSnapTimer * 18;
+        ctx.beginPath();
+        ctx.moveTo(node.x, node.y + node.r * 0.35);
+        ctx.lineTo(node.x + 18 + recoil, node.y + node.r + 10);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
     const endX = barge.hitchX;
     const endY = barge.hitchY;
 
@@ -1845,6 +1901,84 @@
     ctx.restore();
   }
 
+  function drawTensionGauge(t) {
+    const gw = 16;
+    const gh = 176;
+    const gx = W - 46;
+    const gy = 148;
+    const ratio = Math.max(0, Math.min(1, ropeTension / 100));
+    const spiking = isCurrentSpiking();
+    const shakeX = ratio > 0.72 || ropeSnapTimer > 0 ? Math.sin(t * 48) * 1.5 : 0;
+
+    ctx.save();
+    ctx.translate(shakeX, 0);
+
+    // Brass-framed recessed trough
+    ctx.fillStyle = "rgba(42, 28, 16, 0.82)";
+    ctx.fillRect(gx - 3, gy - 3, gw + 6, gh + 6);
+
+    // Tension fill from bottom up (hemp ochre -> amber -> danger crimson)
+    const fh = gh * ratio;
+    if (fh > 0) {
+      let color = "#c9a662";
+      if (ratio > 0.72) color = "#c43b2b";
+      else if (ratio > 0.45) color = "#de8b35";
+      ctx.fillStyle = color;
+      ctx.fillRect(gx, gy + gh - fh, gw, fh);
+    }
+
+    // Subtle tick marks
+    ctx.strokeStyle = "rgba(240, 224, 188, 0.38)";
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const ty = gy + (gh * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(gx, ty);
+      ctx.lineTo(gx + gw, ty);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = spiking ? "#e87642" : "#c79e54";
+    ctx.lineWidth = spiking ? 2 : 1.4;
+    ctx.strokeRect(gx - 3, gy - 3, gw + 6, gh + 6);
+
+    // Label above & readout below
+    ctx.fillStyle = "#3c2411";
+    ctx.font = 'bold 9px "Palatino Linotype", Georgia, serif';
+    ctx.textAlign = "center";
+    ctx.fillText("TENSION", gx + gw * 0.5, gy - 11);
+    ctx.fillStyle = ratio > 0.72 || ropeSnapTimer > 0 ? "#9e2418" : "#3c2411";
+    ctx.fillText(`${Math.round(ropeTension)}%`, gx + gw * 0.5, gy + gh + 14);
+
+    if (spiking && ropeSnapTimer <= 0) {
+      ctx.fillStyle = "#9e2418";
+      ctx.font = 'bold 8px "Palatino Linotype", Georgia, serif';
+      ctx.fillText("SPIKE!", gx + gw * 0.5, gy - 22);
+    }
+
+    ctx.restore();
+
+    // Rope snap warning banner
+    if (ropeSnapTimer > 0) {
+      const bw = 310;
+      const bh = 32;
+      const bx = (W - bw) * 0.5;
+      const by = 86;
+      ctx.save();
+      ctx.fillStyle = "rgba(116, 28, 18, 0.92)";
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeStyle = "#f2c15a";
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillStyle = "#fff1c9";
+      ctx.font = 'bold 13px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("ROPE SNAPPED! BARGE SLIPPED BACK", W * 0.5, by + bh * 0.5 + 0.5);
+      ctx.restore();
+    }
+  }
+
   function drawCompletionBanner() {
     if (!levelComplete) return;
     const bw = 360;
@@ -1892,6 +2026,7 @@
     drawBarge(t);
     drawDustMotes(t);
     drawPlasterProgressBar();
+    drawTensionGauge(t);
     drawCompletionBanner();
     drawFrescoBorder();
     requestAnimationFrame(render);
