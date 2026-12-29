@@ -653,6 +653,7 @@
         node.windEnergy = 0;
       }
     }
+    syncHud();
   }
 
   function getCanvasCoords(evt) {
@@ -1106,6 +1107,57 @@
     mooringY: RIVER_TOP - 16
   };
 
+  // Level & Phase state + HUD elements
+  const hudLevel = document.getElementById("hudLevel");
+  const hudPhase = document.getElementById("hudPhase");
+  const hudStatus = document.getElementById("hudStatus");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+
+  const TOTAL_PHASES = 10;
+  let currentLevel = 1;
+  let currentPhase = 1;
+  let levelComplete = false;
+
+  function syncHud() {
+    if (hudLevel) hudLevel.textContent = `LEVEL ${currentLevel}`;
+    if (hudPhase) hudPhase.textContent = `PHASE ${currentPhase} / ${TOTAL_PHASES}`;
+    if (hudStatus) {
+      hudStatus.classList.remove("is-stalled", "is-complete");
+      if (levelComplete) {
+        hudStatus.textContent = "COMPLETE";
+        hudStatus.classList.add("is-complete");
+      } else if (winchStalled) {
+        hudStatus.textContent = "STALLED";
+        hudStatus.classList.add("is-stalled");
+      } else {
+        hudStatus.textContent = "IN PROGRESS";
+      }
+    }
+    if (nextLevelBtn) {
+      nextLevelBtn.disabled = !levelComplete;
+    }
+  }
+
+  function advanceToNextLevel() {
+    if (!levelComplete) return;
+    currentPhase = Math.min(TOTAL_PHASES, currentPhase + 1);
+    currentLevel += 1;
+    levelComplete = false;
+    plasterTimeLeft = PLASTER_DURATION;
+    plasterDry = false;
+    barge.reset();
+    for (const node of capstanNodes) {
+      node.windEnergy = 0;
+      node.clickFlash = 0;
+    }
+    detectRailChargeConflicts();
+    syncHud();
+  }
+
+  if (nextLevelBtn) {
+    nextLevelBtn.addEventListener("click", advanceToNextLevel);
+  }
+
   // Heavy wooden barge entity with a leftward river current force
   const CURRENT_FORCE = -38; // px/s^2 pulling left
   const WATER_DRAG = 1.6;    // linear hydrodynamic damping
@@ -1264,6 +1316,10 @@
       barge.x = maxX;
       barge.vx = Math.min(0, barge.vx);
       barge.docked = true;
+      if (!winchStalled && !levelComplete) {
+        levelComplete = true;
+        syncHud();
+      }
     } else {
       barge.docked = false;
     }
@@ -1511,7 +1567,30 @@
     ctx.restore();
   }
 
+  function drawCompletionBanner() {
+    if (!levelComplete) return;
+    const bw = 360;
+    const bh = 44;
+    const bx = (W - bw) * 0.5;
+    const by = 128;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(44, 72, 34, 0.92)";
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = "#d9b86c";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx, by, bw, bh);
+
+    ctx.fillStyle = "#f4f7e6";
+    ctx.font = 'bold 15px "Palatino Linotype", Georgia, serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`LEVEL ${currentLevel} COMPLETE — BARGE DOCKED`, W * 0.5, by + bh * 0.5 + 0.5);
+    ctx.restore();
+  }
+
   let lastTime = performance.now();
+  syncHud();
 
   function render(now) {
     const dt = Math.min(0.05, Math.max(0, (now - lastTime) * 0.001));
@@ -1533,6 +1612,7 @@
     drawBarge(t);
     drawDustMotes(t);
     drawPlasterProgressBar();
+    drawCompletionBanner();
     drawFrescoBorder();
     requestAnimationFrame(render);
   }

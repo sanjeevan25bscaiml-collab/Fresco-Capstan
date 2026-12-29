@@ -25,6 +25,95 @@ body {
   max-width: 100%;
 }
 
+.fresco-hud {
+  width: 928px;
+  max-width: calc(100vw - 48px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: linear-gradient(180deg, #4b3826 0%, #332418 100%);
+  border: 1px solid #8a6c46;
+  border-radius: 4px;
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 232, 194, 0.18);
+}
+
+.hud-stats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hud-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #f0dfc0;
+  background: rgba(24, 16, 10, 0.55);
+  border: 1px solid #7a5c38;
+  padding: 5px 10px;
+  border-radius: 2px;
+}
+
+.hud-phase {
+  color: #d9b26a;
+}
+
+.hud-status {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 2px;
+  color: #e6d5b8;
+  background: rgba(94, 72, 46, 0.45);
+  border: 1px solid rgba(186, 146, 78, 0.35);
+}
+
+.hud-status.is-stalled {
+  color: #ffd7c2;
+  background: rgba(142, 44, 24, 0.75);
+  border-color: #e87a4e;
+}
+
+.hud-status.is-complete {
+  color: #e6f5d8;
+  background: rgba(66, 108, 52, 0.78);
+  border-color: #8cc470;
+}
+
+.next-level-btn {
+  font-family: "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 7px 14px;
+  border-radius: 3px;
+  border: 1px solid #c99e52;
+  background: linear-gradient(180deg, #b57b38 0%, #865222 100%);
+  color: #fff6e0;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.3);
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.next-level-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.next-level-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  border-color: #6b5336;
+  background: linear-gradient(180deg, #4b3a29 0%, #36281c 100%);
+  color: #b8a484;
+}
+
 .canvas-mount {
   padding: 12px;
   background: linear-gradient(145deg, #5a422c 0%, #3a2a1c 50%, #2a1d13 100%);

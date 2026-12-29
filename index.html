@@ -8,6 +8,16 @@
 </head>
 <body>
   <main class="atelier-frame">
+    <header class="fresco-hud">
+      <div class="hud-stats">
+        <span class="hud-badge" id="hudLevel">LEVEL 1</span>
+        <span class="hud-badge hud-phase" id="hudPhase">PHASE 1 / 10</span>
+        <span class="hud-status" id="hudStatus">IN PROGRESS</span>
+      </div>
+      <button type="button" class="next-level-btn" id="nextLevelBtn" disabled>
+        NEXT LEVEL &rarr;
+      </button>
+    </header>
     <div class="canvas-mount">
       <canvas id="frescoCanvas" width="900" height="600"></canvas>
     </div>
