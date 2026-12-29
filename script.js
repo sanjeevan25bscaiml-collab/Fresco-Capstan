@@ -634,6 +634,53 @@
     ctx.restore();
   }
 
+  // Two sunlit "FAST DRY" zones on the scaffold where local plaster dries 2x faster
+  const fastDryZones = [
+    { x: 248, y: 112, w: 128, h: 274, label: "FAST DRY 2×" },
+    { x: 524, y: 112, w: 128, h: 274, label: "FAST DRY 2×" }
+  ];
+
+  function isNodeInFastDryZone(node) {
+    return fastDryZones.some(
+      (z) => node.x >= z.x && node.x <= z.x + z.w && node.y >= z.y && node.y <= z.y + z.h
+    );
+  }
+
+  function isNodeLocked(node) {
+    return plasterDry || node.localDry;
+  }
+
+  function drawFastDryZones(t) {
+    ctx.save();
+    for (let i = 0; i < fastDryZones.length; i++) {
+      const z = fastDryZones[i];
+      const shimmer = 0.5 + 0.5 * Math.sin(t * 1.4 + i * 2.1);
+
+      // Soft warm golden sunlight wash
+      const zg = ctx.createLinearGradient(z.x, z.y, z.x + z.w * 0.4, z.y + z.h);
+      zg.addColorStop(0, `rgba(255, 224, 130, ${0.26 + shimmer * 0.08})`);
+      zg.addColorStop(0.6, `rgba(248, 206, 108, ${0.14 + shimmer * 0.05})`);
+      zg.addColorStop(1, "rgba(244, 196, 92, 0.05)");
+      ctx.fillStyle = zg;
+      ctx.fillRect(z.x, z.y, z.w, z.h);
+
+      // Subtle dashed gilt frame around the sunlit drying zone
+      ctx.strokeStyle = `rgba(218, 166, 62, ${0.42 + shimmer * 0.2})`;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 5]);
+      ctx.strokeRect(z.x, z.y, z.w, z.h);
+      ctx.setLineDash([]);
+
+      // Small sunlit label at the top of the zone
+      ctx.fillStyle = "rgba(122, 76, 18, 0.85)";
+      ctx.font = 'bold 10px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`☀ ${z.label}`, z.x + z.w * 0.5, z.y + 12);
+    }
+    ctx.restore();
+  }
+
   // Dynamic level scaffold state (Level 1 = 2 horizontal rails / 3 nodes; Level 2 = arched dome / 3 intersecting rails / 5 nodes)
   let rails = [];
   let railSlots = [];
@@ -659,6 +706,9 @@
       targetAngle: angle,
       windEnergy: 0,
       clickFlash: 0,
+      localPlaster: 30,
+      localDry: false,
+      inSunZone: false,
       accent: CHARGE_STYLES[charge].accent
     };
   }
@@ -816,8 +866,8 @@
   canvas.addEventListener("pointermove", (evt) => {
     const pt = getCanvasCoords(evt);
     if (draggingNode) {
-      // Once the lime plaster is dry, positions are locked—only ratchet clicks remain active
-      if (!plasterDry) {
+      // Once global or local lime plaster is dry, position is locked—only ratchet clicks remain active
+      if (!isNodeLocked(draggingNode)) {
         if (Math.hypot(pt.x - pointerDownX, pt.y - pointerDownY) > 6) {
           dragMoved = true;
         }
@@ -839,7 +889,7 @@
         break;
       }
     }
-    canvas.style.cursor = hoveredNode ? (plasterDry ? "pointer" : "grab") : "default";
+    canvas.style.cursor = hoveredNode ? (isNodeLocked(hoveredNode) ? "pointer" : "grab") : "default";
   });
 
   function triggerRatchetClick(node) {
@@ -877,7 +927,7 @@
     }
     draggingNode = null;
     nearestSnapSlot = null;
-    canvas.style.cursor = hoveredNode ? (plasterDry ? "pointer" : "grab") : "default";
+    canvas.style.cursor = hoveredNode ? (isNodeLocked(hoveredNode) ? "pointer" : "grab") : "default";
   }
 
   canvas.addEventListener("pointerup", releaseDrag);
@@ -1113,14 +1163,25 @@
       ctx.fillText(cs.symbol, 0, 0.5);
 
       // Outer ink ring (highlights softly on hover/drag; hardened stone tint when locked)
-      ctx.strokeStyle = isDragged || isHovered ? "#d4a64a" : plasterDry ? "#6e655a" : "#3c2411";
-      ctx.lineWidth = isDragged || isHovered ? 2.4 : plasterDry ? 2.6 : 1.7;
+      const locked = isNodeLocked(node);
+      ctx.strokeStyle = isDragged || isHovered ? "#d4a64a" : locked ? "#6e655a" : "#3c2411";
+      ctx.lineWidth = isDragged || isHovered ? 2.4 : locked ? 2.6 : 1.7;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
 
+      // Local plaster drying arc around node (ticks 2x faster inside sunlit zones)
+      const lpRatio = Math.max(0, Math.min(1, node.localPlaster / 30));
+      if (lpRatio < 1 && !locked) {
+        ctx.strokeStyle = node.inSunZone ? "#f2be4c" : "#e5d1a6";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 4, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * lpRatio);
+        ctx.stroke();
+      }
+
       // Subtle hardened-plaster anchor brackets when positions are locked
-      if (plasterDry) {
+      if (locked) {
         ctx.fillStyle = "#7a7064";
         for (const [bx, by] of [[-r - 3, -3], [r - 3, -3]]) {
           ctx.fillRect(bx, by, 6, 6);
@@ -1170,6 +1231,15 @@
       // Decay click flash & winding tension
       if (node.clickFlash > 0) {
         node.clickFlash = Math.max(0, node.clickFlash - dt * 3.8);
+      }
+      // Update local plaster drying (2x faster inside sunlit FAST DRY zones)
+      node.inSunZone = isNodeInFastDryZone(node);
+      if (!barge.docked && !node.localDry) {
+        const dryRate = node.inSunZone ? 2.0 : 1.0;
+        node.localPlaster = Math.max(0, node.localPlaster - dt * dryRate);
+        if (node.localPlaster <= 0) {
+          node.localDry = true;
+        }
       }
       if (!winchStalled && node.windEnergy > 0) {
         totalHaulForce += node.windEnergy * 88;
@@ -1812,6 +1882,7 @@
 
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(backdrop, 0, 0);
+    drawFastDryZones(t);
     drawScaffoldRails();
     drawHaulRopes();
     drawCapstanNodes();
