@@ -718,6 +718,15 @@
     return { x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t };
   }
 
+  const MAX_LEVEL = 5;
+  const LEVEL_NAMES = {
+    1: "Horizontal Scaffold",
+    2: "Arched Dome",
+    3: "Triple Tier Bridge",
+    4: "Twin Arch Truss",
+    5: "Grand Cupola Finale"
+  };
+
   function loadLevel(levelNum) {
     rails = [];
     railSlots = [];
@@ -746,8 +755,8 @@
         makeNode(1, "II", "negative", railSlots[3], 0.4),
         makeNode(2, "III", "positive", railSlots[7], 0.8)
       ];
-    } else {
-      // Level 2+: Arched dome scaffold with 3 intersecting rails & 5 mixed-charge capstans
+    } else if (levelNum === 2) {
+      // Level 2: Arched dome scaffold with 3 intersecting rails & 5 mixed-charge capstans
       isDomeLevel = true;
       rails = [
         { id: 0, x1: 150, y1: 248, x2: 750, y2: 248 }, // horizontal chord
@@ -755,29 +764,114 @@
         { id: 2, x1: 690, y1: 382, x2: 210, y2: 114 }  // descending diagonal
       ];
 
-      // Rail 0 slots (horizontal chord)
       [0.12, 0.30, 0.70, 0.88].forEach((t, idx) => {
         const p = lerpPt(rails[0].x1, rails[0].y1, rails[0].x2, rails[0].y2, t);
         railSlots.push({ id: `0-${idx}`, railId: 0, slotIndex: idx, x: p.x, y: p.y });
       });
-      // Rail 1 slots (ascending diagonal)
       [0.16, 0.34, 0.66, 0.84].forEach((t, idx) => {
         const p = lerpPt(rails[1].x1, rails[1].y1, rails[1].x2, rails[1].y2, t);
         railSlots.push({ id: `1-${idx}`, railId: 1, slotIndex: idx, x: p.x, y: p.y });
       });
-      // Rail 2 slots (descending diagonal)
       [0.16, 0.34, 0.66, 0.84].forEach((t, idx) => {
         const p = lerpPt(rails[2].x1, rails[2].y1, rails[2].x2, rails[2].y2, t);
         railSlots.push({ id: `2-${idx}`, railId: 2, slotIndex: idx, x: p.x, y: p.y });
       });
 
-      // 5 capstan nodes with mixed charges (+, -, +, -, +) — conflict-free starting layout
       capstanNodes = [
-        makeNode(0, "I",   "positive", railSlots[0],  0.0), // Rail 0 left
-        makeNode(1, "II",  "negative", railSlots[3],  0.3), // Rail 0 right
-        makeNode(2, "III", "positive", railSlots[4],  0.6), // Rail 1 lower-left
-        makeNode(3, "IV",  "negative", railSlots[7],  0.9), // Rail 1 upper-right
-        makeNode(4, "V",   "positive", railSlots[8],  1.2)  // Rail 2 lower-right
+        makeNode(0, "I",   "positive", railSlots[0], 0.0),
+        makeNode(1, "II",  "negative", railSlots[3], 0.3),
+        makeNode(2, "III", "positive", railSlots[4], 0.6),
+        makeNode(3, "IV",  "negative", railSlots[7], 0.9),
+        makeNode(4, "V",   "positive", railSlots[8], 1.2)
+      ];
+    } else if (levelNum === 3) {
+      // Level 3: Triple Tier Bridge Scaffold (3 horizontal rails, 5 nodes)
+      isDomeLevel = false;
+      rails = [
+        { id: 0, x1: 118, y1: 174, x2: 782, y2: 174 },
+        { id: 1, x1: 118, y1: 266, x2: 782, y2: 266 },
+        { id: 2, x1: 118, y1: 358, x2: 782, y2: 358 }
+      ];
+      const slotXs = [195, 322, 450, 578, 705];
+      for (const rail of rails) {
+        slotXs.forEach((sx, idx) => {
+          railSlots.push({ id: `${rail.id}-${idx}`, railId: rail.id, slotIndex: idx, x: sx, y: rail.y1 });
+        });
+      }
+      capstanNodes = [
+        makeNode(0, "I",   "positive", railSlots[1],  0.0), // Rail 0
+        makeNode(1, "II",  "negative", railSlots[3],  0.3), // Rail 0
+        makeNode(2, "III", "negative", railSlots[6],  0.6), // Rail 1
+        makeNode(3, "IV",  "positive", railSlots[8],  0.9), // Rail 1
+        makeNode(4, "V",   "positive", railSlots[12], 1.2)  // Rail 2
+      ];
+    } else if (levelNum === 4) {
+      // Level 4: Twin Arch Truss (4 rails, 6 mixed-charge nodes)
+      isDomeLevel = true;
+      rails = [
+        { id: 0, x1: 165, y1: 172, x2: 735, y2: 172 }, // upper crown beam
+        { id: 1, x1: 145, y1: 342, x2: 430, y2: 196 }, // left rising truss
+        { id: 2, x1: 470, y1: 196, x2: 755, y2: 342 }, // right descending truss
+        { id: 3, x1: 205, y1: 368, x2: 695, y2: 368 }  // lower tie rail
+      ];
+      [0.14, 0.38, 0.62, 0.86].forEach((t, idx) => {
+        const p = lerpPt(rails[0].x1, rails[0].y1, rails[0].x2, rails[0].y2, t);
+        railSlots.push({ id: `0-${idx}`, railId: 0, slotIndex: idx, x: p.x, y: p.y });
+      });
+      [0.2, 0.55, 0.86].forEach((t, idx) => {
+        const p = lerpPt(rails[1].x1, rails[1].y1, rails[1].x2, rails[1].y2, t);
+        railSlots.push({ id: `1-${idx}`, railId: 1, slotIndex: idx, x: p.x, y: p.y });
+      });
+      [0.14, 0.45, 0.8].forEach((t, idx) => {
+        const p = lerpPt(rails[2].x1, rails[2].y1, rails[2].x2, rails[2].y2, t);
+        railSlots.push({ id: `2-${idx}`, railId: 2, slotIndex: idx, x: p.x, y: p.y });
+      });
+      [0.15, 0.5, 0.85].forEach((t, idx) => {
+        const p = lerpPt(rails[3].x1, rails[3].y1, rails[3].x2, rails[3].y2, t);
+        railSlots.push({ id: `3-${idx}`, railId: 3, slotIndex: idx, x: p.x, y: p.y });
+      });
+
+      capstanNodes = [
+        makeNode(0, "I",   "positive", railSlots[0],  0.0), // Rail 0
+        makeNode(1, "II",  "negative", railSlots[3],  0.2), // Rail 0
+        makeNode(2, "III", "negative", railSlots[5],  0.4), // Rail 1
+        makeNode(3, "IV",  "positive", railSlots[8],  0.6), // Rail 2
+        makeNode(4, "V",   "positive", railSlots[10], 0.8), // Rail 3
+        makeNode(5, "VI",  "negative", railSlots[12], 1.0)  // Rail 3
+      ];
+    } else {
+      // Level 5: Grand Cupola Finale (arched dome, 4 intersecting rails, 6 nodes)
+      isDomeLevel = true;
+      rails = [
+        { id: 0, x1: 148, y1: 248, x2: 752, y2: 248 }, // horizontal chord
+        { id: 1, x1: 210, y1: 382, x2: 690, y2: 114 }, // ascending diagonal
+        { id: 2, x1: 690, y1: 382, x2: 210, y2: 114 }, // descending diagonal
+        { id: 3, x1: 240, y1: 156, x2: 660, y2: 156 }  // upper cupola ring
+      ];
+      [0.12, 0.30, 0.70, 0.88].forEach((t, idx) => {
+        const p = lerpPt(rails[0].x1, rails[0].y1, rails[0].x2, rails[0].y2, t);
+        railSlots.push({ id: `0-${idx}`, railId: 0, slotIndex: idx, x: p.x, y: p.y });
+      });
+      [0.16, 0.36, 0.68].forEach((t, idx) => {
+        const p = lerpPt(rails[1].x1, rails[1].y1, rails[1].x2, rails[1].y2, t);
+        railSlots.push({ id: `1-${idx}`, railId: 1, slotIndex: idx, x: p.x, y: p.y });
+      });
+      [0.16, 0.36, 0.68].forEach((t, idx) => {
+        const p = lerpPt(rails[2].x1, rails[2].y1, rails[2].x2, rails[2].y2, t);
+        railSlots.push({ id: `2-${idx}`, railId: 2, slotIndex: idx, x: p.x, y: p.y });
+      });
+      [0.2, 0.5, 0.8].forEach((t, idx) => {
+        const p = lerpPt(rails[3].x1, rails[3].y1, rails[3].x2, rails[3].y2, t);
+        railSlots.push({ id: `3-${idx}`, railId: 3, slotIndex: idx, x: p.x, y: p.y });
+      });
+
+      capstanNodes = [
+        makeNode(0, "I",   "positive", railSlots[0],  0.0), // Rail 0
+        makeNode(1, "II",  "negative", railSlots[3],  0.2), // Rail 0
+        makeNode(2, "III", "negative", railSlots[4],  0.4), // Rail 1
+        makeNode(3, "IV",  "positive", railSlots[7],  0.6), // Rail 2
+        makeNode(4, "V",   "positive", railSlots[10], 0.8), // Rail 3
+        makeNode(5, "VI",  "negative", railSlots[12], 1.0)  // Rail 3
       ];
     }
   }
@@ -2043,8 +2137,8 @@
   function updateBarge(dt, haulForce) {
     barge.bobPhase += dt * 1.9;
 
-    // On Level 2+, a second tied barge increases total weight against the shifting current
-    const weightFactor = isDomeLevel ? 1.65 : 1.0;
+    // On Level 2+, a second tied barge increases total weight progressively against the current
+    const weightFactor = currentLevel === 1 ? 1.0 : 1.45 + currentLevel * 0.14;
     const effectiveHaul = haulForce / weightFactor;
 
     // Apply periodic river current force + rightward capstan haul force
@@ -2073,7 +2167,7 @@
         lastPlasterBonus = Math.round((plasterTimeLeft / PLASTER_DURATION) * 1000);
         score += lastPlasterBonus;
         playMosaicChime();
-        if (currentLevel >= 2) {
+        if (currentLevel >= MAX_LEVEL) {
           setGameState(GAME_STATES.VICTORY);
         } else {
           syncHud();
@@ -2569,7 +2663,8 @@
       ctx.fillText(`Wet Plaster Bonus: +${lastPlasterBonus}`, W * 0.5, by + 86);
       ctx.font = 'italic 13px "Palatino Linotype", Georgia, serif';
       ctx.fillStyle = "#5c3e20";
-      ctx.fillText("Preparing arched dome scaffold…", W * 0.5, by + 118);
+      const nextName = LEVEL_NAMES[currentLevel + 1] || "Next Scaffold";
+      ctx.fillText(`Preparing Level ${currentLevel + 1}: ${nextName}…`, W * 0.5, by + 118);
     } else if (gameState === GAME_STATES.VICTORY) {
       ctx.font = 'bold 24px "Palatino Linotype", Georgia, serif';
       ctx.fillStyle = "#3a6128";
