@@ -793,6 +793,8 @@
   let nearestSnapSlot = null;
   let railConflicts = [];
   let winchStalled = false;
+  let goldenLinks = [];
+  let haulMultiplier = 1.0;
 
   // Rope tension gauge (0..100); over-clicking during a current spike snaps the rope
   let ropeTension = 0;
@@ -835,6 +837,24 @@
         node.windEnergy = 0;
       }
     }
+
+    // Detect alternating + and - nodes on adjacent rails for a 1.5x golden mosaic arc bonus
+    const links = [];
+    if (!winchStalled) {
+      for (let i = 0; i < capstanNodes.length; i++) {
+        for (let j = i + 1; j < capstanNodes.length; j++) {
+          const a = capstanNodes[i];
+          const b = capstanNodes[j];
+          if (!a.slot || !b.slot) continue;
+          if (Math.abs(a.slot.railId - b.slot.railId) === 1 && a.charge !== b.charge) {
+            links.push({ a, b });
+          }
+        }
+      }
+    }
+    goldenLinks = links;
+    haulMultiplier = goldenLinks.length > 0 ? 1.5 : 1.0;
+
     syncHud();
   }
 
@@ -1285,7 +1305,68 @@
         node.windEnergy = Math.max(0, node.windEnergy - dt * 0.85);
       }
     }
-    return winchStalled ? 0 : totalHaulForce;
+    return winchStalled ? 0 : totalHaulForce * haulMultiplier;
+  }
+
+  function drawGoldenMosaicLinks(t) {
+    if (winchStalled || goldenLinks.length === 0) return;
+
+    ctx.save();
+    for (let idx = 0; idx < goldenLinks.length; idx++) {
+      const { a, b } = goldenLinks[idx];
+      const mx = (a.x + b.x) * 0.5;
+      const my = (a.y + b.y) * 0.5 - 26;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 3.2 + idx * 1.3);
+
+      // Soft warm golden halo beneath the arc
+      ctx.strokeStyle = `rgba(232, 186, 68, ${0.24 + pulse * 0.16})`;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(mx, my, b.x, b.y);
+      ctx.stroke();
+
+      // Core gilded arc line
+      ctx.strokeStyle = `rgba(246, 214, 118, ${0.72 + pulse * 0.25})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(mx, my, b.x, b.y);
+      ctx.stroke();
+
+      // Alternating gold & ivory mosaic tesserae beads along the arc
+      const steps = 10;
+      for (let i = 1; i < steps; i++) {
+        const u = i / steps;
+        const inv = 1 - u;
+        const px = inv * inv * a.x + 2 * inv * u * mx + u * u * b.x;
+        const py = inv * inv * a.y + 2 * inv * u * my + u * u * b.y;
+        ctx.fillStyle = i % 2 === 0 ? "#f7d56e" : "#fff3d0";
+        ctx.beginPath();
+        ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#6e4b12";
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
+      }
+    }
+
+    // Small 1.5x haul multiplier badge near the top of the first active link
+    const first = goldenLinks[0];
+    const bx = (first.a.x + first.b.x) * 0.5;
+    const by = (first.a.y + first.b.y) * 0.5 - 32;
+    ctx.fillStyle = "rgba(92, 60, 14, 0.88)";
+    ctx.fillRect(bx - 22, by - 9, 44, 18);
+    ctx.strokeStyle = "#f2c85c";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(bx - 22, by - 9, 44, 18);
+    ctx.fillStyle = "#fff4cf";
+    ctx.font = 'bold 10px "Palatino Linotype", Georgia, serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("1.5×", bx, by + 0.5);
+
+    ctx.restore();
   }
 
   function drawSparkWarning(t) {
@@ -2018,6 +2099,7 @@
     ctx.drawImage(backdrop, 0, 0);
     drawFastDryZones(t);
     drawScaffoldRails();
+    drawGoldenMosaicLinks(t);
     drawHaulRopes();
     drawCapstanNodes();
     drawSparkWarning(t);
