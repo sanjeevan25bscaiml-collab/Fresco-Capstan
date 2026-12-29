@@ -705,14 +705,17 @@
   canvas.addEventListener("pointermove", (evt) => {
     const pt = getCanvasCoords(evt);
     if (draggingNode) {
-      if (Math.hypot(pt.x - pointerDownX, pt.y - pointerDownY) > 6) {
-        dragMoved = true;
-      }
-      if (dragMoved) {
-        draggingNode.x = Math.max(40, Math.min(W - 40, pt.x + dragOffsetX));
-        draggingNode.y = Math.max(40, Math.min(QUAY_TOP - 24, pt.y + dragOffsetY));
-        const { slot } = findNearestFreeSlot(draggingNode.x, draggingNode.y, draggingNode);
-        nearestSnapSlot = slot;
+      // Once the lime plaster is dry, positions are locked—only ratchet clicks remain active
+      if (!plasterDry) {
+        if (Math.hypot(pt.x - pointerDownX, pt.y - pointerDownY) > 6) {
+          dragMoved = true;
+        }
+        if (dragMoved) {
+          draggingNode.x = Math.max(40, Math.min(W - 40, pt.x + dragOffsetX));
+          draggingNode.y = Math.max(40, Math.min(QUAY_TOP - 24, pt.y + dragOffsetY));
+          const { slot } = findNearestFreeSlot(draggingNode.x, draggingNode.y, draggingNode);
+          nearestSnapSlot = slot;
+        }
       }
       return;
     }
@@ -725,7 +728,7 @@
         break;
       }
     }
-    canvas.style.cursor = hoveredNode ? "grab" : "default";
+    canvas.style.cursor = hoveredNode ? (plasterDry ? "pointer" : "grab") : "default";
   });
 
   function triggerRatchetClick(node) {
@@ -763,7 +766,7 @@
     }
     draggingNode = null;
     nearestSnapSlot = null;
-    canvas.style.cursor = hoveredNode ? "grab" : "default";
+    canvas.style.cursor = hoveredNode ? (plasterDry ? "pointer" : "grab") : "default";
   }
 
   canvas.addEventListener("pointerup", releaseDrag);
@@ -922,12 +925,23 @@
       ctx.textBaseline = "middle";
       ctx.fillText(cs.symbol, 0, 0.5);
 
-      // Outer ink ring (highlights softly on hover/drag)
-      ctx.strokeStyle = isDragged || isHovered ? "#d4a64a" : "#3c2411";
-      ctx.lineWidth = isDragged || isHovered ? 2.4 : 1.7;
+      // Outer ink ring (highlights softly on hover/drag; hardened stone tint when locked)
+      ctx.strokeStyle = isDragged || isHovered ? "#d4a64a" : plasterDry ? "#6e655a" : "#3c2411";
+      ctx.lineWidth = isDragged || isHovered ? 2.4 : plasterDry ? 2.6 : 1.7;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Subtle hardened-plaster anchor brackets when positions are locked
+      if (plasterDry) {
+        ctx.fillStyle = "#7a7064";
+        for (const [bx, by] of [[-r - 3, -3], [r - 3, -3]]) {
+          ctx.fillRect(bx, by, 6, 6);
+          ctx.strokeStyle = "#3c342b";
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(bx, by, 6, 6);
+        }
+      }
 
       // Small iron ratchet pawl on the upper rim
       ctx.save();
@@ -1492,7 +1506,7 @@
     // Right countdown readout
     ctx.textAlign = "left";
     ctx.fillStyle = plasterDry ? "#7a2c1c" : "#3c2411";
-    ctx.fillText(plasterDry ? "DRY" : `${plasterTimeLeft.toFixed(1)}s`, bx + bw + 10, by + bh * 0.5 + 0.5);
+    ctx.fillText(plasterDry ? "DRY — LOCKED" : `${plasterTimeLeft.toFixed(1)}s`, bx + bw + 10, by + bh * 0.5 + 0.5);
 
     ctx.restore();
   }
