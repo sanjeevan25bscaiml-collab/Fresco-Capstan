@@ -1504,12 +1504,16 @@
   const hudLevel = document.getElementById("hudLevel");
   const hudPhase = document.getElementById("hudPhase");
   const hudStatus = document.getElementById("hudStatus");
+  const dampSpongeBtn = document.getElementById("dampSpongeBtn");
   const nextLevelBtn = document.getElementById("nextLevelBtn");
 
   const TOTAL_PHASES = 10;
+  const MAX_SPONGE_USES = 2;
   let currentLevel = 1;
   let currentPhase = 1;
   let levelComplete = false;
+  let spongeUsesLeft = MAX_SPONGE_USES;
+  let spongeFlash = 0;
 
   function syncHud() {
     if (hudLevel) hudLevel.textContent = `LEVEL ${currentLevel}`;
@@ -1526,9 +1530,31 @@
         hudStatus.textContent = "IN PROGRESS";
       }
     }
+    if (dampSpongeBtn) {
+      dampSpongeBtn.textContent = `🧽 DAMP SPONGE (${spongeUsesLeft})`;
+      dampSpongeBtn.disabled = spongeUsesLeft <= 0 || levelComplete;
+    }
     if (nextLevelBtn) {
       nextLevelBtn.disabled = !levelComplete;
     }
+  }
+
+  function useDampSponge() {
+    if (spongeUsesLeft <= 0 || levelComplete) return;
+    spongeUsesLeft -= 1;
+    const restoreAmount = PLASTER_DURATION * 0.25; // +25% wetness (+7.5s)
+    plasterTimeLeft = Math.min(PLASTER_DURATION, plasterTimeLeft + restoreAmount);
+    if (plasterTimeLeft > 0) plasterDry = false;
+    for (const node of capstanNodes) {
+      node.localPlaster = Math.min(PLASTER_DURATION, node.localPlaster + restoreAmount);
+      if (node.localPlaster > 0) node.localDry = false;
+    }
+    spongeFlash = 1.0;
+    syncHud();
+  }
+
+  if (dampSpongeBtn) {
+    dampSpongeBtn.addEventListener("click", useDampSponge);
   }
 
   function advanceToNextLevel() {
@@ -1536,6 +1562,7 @@
     currentPhase = Math.min(TOTAL_PHASES, currentPhase + 1);
     currentLevel += 1;
     levelComplete = false;
+    spongeUsesLeft = MAX_SPONGE_USES;
     plasterTimeLeft = PLASTER_DURATION;
     plasterDry = false;
     barge.reset();
@@ -2108,6 +2135,13 @@
     drawBarge(t);
     drawDustMotes(t);
     drawPlasterProgressBar();
+    if (spongeFlash > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(176, 224, 218, ${spongeFlash * 0.22})`;
+      ctx.fillRect(0, 0, W, QUAY_TOP);
+      ctx.restore();
+      spongeFlash = Math.max(0, spongeFlash - dt * 2.2);
+    }
     drawTensionGauge(t);
     drawCompletionBanner();
     drawFrescoBorder();
