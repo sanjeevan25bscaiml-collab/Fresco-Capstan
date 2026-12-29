@@ -611,10 +611,16 @@
   }
 
   // Three circular plaster-mosaic capstan nodes that snap to rail slots
+  // Each node carries a positive (+, terracotta) or negative (-, cobalt) charge
+  const CHARGE_STYLES = {
+    positive: { symbol: "+", accent: "#b54a2e", hubFill: "#c96240", hubText: "#fff6e6", ringGlow: "rgba(181, 74, 46, 0.45)" },
+    negative: { symbol: "−", accent: "#2c5896", hubFill: "#3b6eb5", hubText: "#eef5ff", ringGlow: "rgba(44, 88, 150, 0.45)" }
+  };
+
   const capstanNodes = [
-    { id: 0, label: "I", slot: railSlots[1], x: railSlots[1].x, y: railSlots[1].y, r: 28, angle: 0, targetAngle: 0, windEnergy: 0, clickFlash: 0, accent: "#a84a36" },
-    { id: 1, label: "II", slot: railSlots[3], x: railSlots[3].x, y: railSlots[3].y, r: 28, angle: 0.4, targetAngle: 0.4, windEnergy: 0, clickFlash: 0, accent: "#3f6a6c" },
-    { id: 2, label: "III", slot: railSlots[7], x: railSlots[7].x, y: railSlots[7].y, r: 28, angle: 0.8, targetAngle: 0.8, windEnergy: 0, clickFlash: 0, accent: "#b88a3c" }
+    { id: 0, label: "I",   charge: "positive", slot: railSlots[1], x: railSlots[1].x, y: railSlots[1].y, r: 28, angle: 0,   targetAngle: 0,   windEnergy: 0, clickFlash: 0, accent: CHARGE_STYLES.positive.accent },
+    { id: 1, label: "II",  charge: "negative", slot: railSlots[3], x: railSlots[3].x, y: railSlots[3].y, r: 28, angle: 0.4, targetAngle: 0.4, windEnergy: 0, clickFlash: 0, accent: CHARGE_STYLES.negative.accent },
+    { id: 2, label: "III", charge: "positive", slot: railSlots[7], x: railSlots[7].x, y: railSlots[7].y, r: 28, angle: 0.8, targetAngle: 0.8, windEnergy: 0, clickFlash: 0, accent: CHARGE_STYLES.positive.accent }
   ];
 
   let draggingNode = null;
@@ -870,21 +876,22 @@
       }
       ctx.restore();
 
-      // Central brass hub
-      ctx.fillStyle = "#c9a255";
+      // Central charge-colored hub
+      const cs = CHARGE_STYLES[node.charge];
+      ctx.fillStyle = cs.hubFill;
       ctx.beginPath();
-      ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = "#3f2812";
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      // Roman numeral mark
-      ctx.fillStyle = "#2d1a0b";
-      ctx.font = 'bold 9px "Palatino Linotype", Georgia, serif';
+      // Prominent charge symbol (+ terracotta / − cobalt)
+      ctx.fillStyle = cs.hubText;
+      ctx.font = 'bold 17px "Palatino Linotype", Georgia, serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(node.label, 0, 0.5);
+      ctx.fillText(cs.symbol, 0, 0.5);
 
       // Outer ink ring (highlights softly on hover/drag)
       ctx.strokeStyle = isDragged || isHovered ? "#d4a64a" : "#3c2411";
