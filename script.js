@@ -509,12 +509,14 @@
       ctx.stroke();
     }
 
-    // Drifting sepia-and-ivory wave dashes
+    // Drifting sepia-and-ivory wave dashes following current direction & strength
+    const flowDir = currentForce >= 0 ? 1 : -1;
+    const strengthRatio = Math.min(1, Math.abs(currentForce) / 64);
     for (let i = 0; i < 18; i++) {
       const row = i % 4;
       const wLen = 28 + (i % 3) * 18;
-      const speed = 26 + row * 9;
-      const x = ((i * 73 + t * speed) % (W + 120)) - 60;
+      const rawX = (i * 73 + currentScrollPhase * (0.75 + row * 0.18)) % (W + 120);
+      const x = ((rawX + W + 120) % (W + 120)) - 60;
       const y = RIVER_TOP + 22 + row * 28 + Math.sin(t * 1.5 + i) * 2;
       ctx.strokeStyle = "rgba(232, 222, 194, 0.28)";
       ctx.lineWidth = 1.2;
@@ -523,6 +525,47 @@
       ctx.quadraticCurveTo(x + wLen * 0.5, y - 3, x + wLen, y);
       ctx.stroke();
     }
+
+    // Animated water wave arrows indicating current direction & strength
+    const arrowAlpha = 0.24 + strengthRatio * 0.42;
+    const arrowLen = 22 + strengthRatio * 18;
+    ctx.strokeStyle = flowDir < 0
+      ? `rgba(238, 228, 196, ${arrowAlpha})`
+      : `rgba(176, 228, 206, ${arrowAlpha})`;
+    ctx.lineWidth = 1.6;
+    for (let row = 0; row < 2; row++) {
+      const y = RIVER_TOP + 46 + row * 48;
+      for (let i = 0; i < 6; i++) {
+        const rawX = (i * 170 + row * 85 + currentScrollPhase * 1.05) % (W + 140);
+        const ax = ((rawX + W + 140) % (W + 140)) - 70;
+        const headX = ax + flowDir * arrowLen;
+        ctx.beginPath();
+        ctx.moveTo(ax, y + Math.sin(t * 2.2 + i) * 1.8);
+        ctx.quadraticCurveTo(ax + flowDir * arrowLen * 0.5, y - 3, headX, y);
+        ctx.moveTo(headX - flowDir * 7, y - 4.5);
+        ctx.lineTo(headX, y);
+        ctx.lineTo(headX - flowDir * 7, y + 4.5);
+        ctx.stroke();
+      }
+    }
+
+    // Subtle river current status tag in bottom-left corner of the water
+    const state = CURRENT_STATES[currentStateIdx];
+    const dirGlyph = flowDir < 0 ? "←" : "→";
+    ctx.fillStyle = "rgba(24, 38, 40, 0.7)";
+    ctx.fillRect(22, H - 36, 232, 20);
+    ctx.strokeStyle = "rgba(186, 168, 128, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(22, H - 36, 232, 20);
+    ctx.fillStyle = "#efe2c0";
+    ctx.font = 'bold 10px "Palatino Linotype", Georgia, serif';
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      `CURRENT ${dirGlyph} ${state.label}  •  ${currentShiftTimer.toFixed(1)}s`,
+      30,
+      H - 25.5
+    );
 
     // Crisp waterline foam edge beneath quay
     ctx.strokeStyle = "rgba(235, 224, 195, 0.45)";
@@ -1298,9 +1341,34 @@
     nextLevelBtn.addEventListener("click", advanceToNextLevel);
   }
 
-  // Heavy wooden barge entity with a leftward river current force
-  const CURRENT_FORCE = -38; // px/s^2 pulling left
+  // Heavy wooden barge entity with a periodic river current force
+  const CURRENT_SHIFT_INTERVAL = 8.0; // seconds between current shifts
+  const CURRENT_STATES = [
+    { force: -38, label: "STEADY WEST" },
+    { force: -58, label: "SURGE WEST" },
+    { force:  16, label: "EDDY EAST" },
+    { force: -24, label: "GENTLE WEST" },
+    { force: -64, label: "TORRENT WEST" }
+  ];
+  let currentStateIdx = 0;
+  let currentShiftTimer = CURRENT_SHIFT_INTERVAL;
+  let currentForce = CURRENT_STATES[0].force;
+  let targetCurrentForce = CURRENT_STATES[0].force;
+  let currentScrollPhase = 0;
   const WATER_DRAG = 1.6;    // linear hydrodynamic damping
+
+  function updateRiverCurrent(dt) {
+    currentShiftTimer -= dt;
+    if (currentShiftTimer <= 0) {
+      currentShiftTimer += CURRENT_SHIFT_INTERVAL;
+      currentStateIdx = (currentStateIdx + 1) % CURRENT_STATES.length;
+      targetCurrentForce = CURRENT_STATES[currentStateIdx].force;
+    }
+    // Smoothly ease river force toward the new target
+    currentForce += (targetCurrentForce - currentForce) * Math.min(1, dt * 2.2);
+    // Accumulate scroll phase proportional to current direction & strength
+    currentScrollPhase += currentForce * dt * 1.15;
+  }
   const barge = {
     x: 420,
     y: RIVER_TOP + 22,
@@ -1436,8 +1504,8 @@
   function updateBarge(dt, haulForce) {
     barge.bobPhase += dt * 1.9;
 
-    // Apply continuous leftward river current force + rightward capstan haul force
-    barge.vx += (CURRENT_FORCE + haulForce) * dt;
+    // Apply periodic river current force + rightward capstan haul force
+    barge.vx += (currentForce + haulForce) * dt;
     // Linear water drag for terminal drift velocity
     barge.vx -= barge.vx * WATER_DRAG * dt;
 
@@ -1738,6 +1806,7 @@
     const t = now * 0.001;
 
     updatePlasterTimer(dt);
+    updateRiverCurrent(dt);
     const haulForce = updateCapstans(dt);
     updateBarge(dt, haulForce);
 
