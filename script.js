@@ -1021,6 +1021,11 @@
 
   canvas.addEventListener("pointerdown", (evt) => {
     ensureAudio();
+    if (gameState === GAME_STATES.START || gameState === GAME_STATES.VICTORY || gameState === GAME_STATES.GAME_OVER) {
+      startFreshGame();
+      return;
+    }
+    if (gameState !== GAME_STATES.PLAYING) return;
     const pt = getCanvasCoords(evt);
     for (let i = capstanNodes.length - 1; i >= 0; i--) {
       const node = capstanNodes[i];
@@ -1742,9 +1747,30 @@
     mooringY: RIVER_TOP - 16
   };
 
+  // Clean Finite State Machine
+  const GAME_STATES = {
+    START: "START",
+    SCREENING: "SCREENING",
+    PLAYING: "PLAYING",
+    PHASE_TRANSITION: "PHASE_TRANSITION",
+    VICTORY: "VICTORY",
+    GAME_OVER: "GAME_OVER"
+  };
+  let gameState = GAME_STATES.START;
+  let stateTimer = 0;
+  let score = 0;
+  let lastPlasterBonus = 0;
+
+  function setGameState(next, duration = 0) {
+    gameState = next;
+    stateTimer = duration;
+    syncHud();
+  }
+
   // Level & Phase state + HUD elements
   const hudLevel = document.getElementById("hudLevel");
   const hudPhase = document.getElementById("hudPhase");
+  const hudScore = document.getElementById("hudScore");
   const hudStatus = document.getElementById("hudStatus");
   const dampSpongeBtn = document.getElementById("dampSpongeBtn");
   const nextLevelBtn = document.getElementById("nextLevelBtn");
@@ -1760,24 +1786,38 @@
   function syncHud() {
     if (hudLevel) hudLevel.textContent = `LEVEL ${currentLevel}`;
     if (hudPhase) hudPhase.textContent = `PHASE ${currentPhase} / ${TOTAL_PHASES}`;
+    if (hudScore) hudScore.textContent = `SCORE: ${score}`;
     if (hudStatus) {
       hudStatus.classList.remove("is-stalled", "is-complete");
-      if (levelComplete) {
+      if (gameState === GAME_STATES.START) {
+        hudStatus.textContent = "START";
+      } else if (gameState === GAME_STATES.SCREENING) {
+        hudStatus.textContent = "SCREENING";
+      } else if (gameState === GAME_STATES.PHASE_TRANSITION) {
+        hudStatus.textContent = "TRANSITION";
+        hudStatus.classList.add("is-complete");
+      } else if (gameState === GAME_STATES.VICTORY) {
+        hudStatus.textContent = "VICTORY";
+        hudStatus.classList.add("is-complete");
+      } else if (gameState === GAME_STATES.GAME_OVER) {
+        hudStatus.textContent = "GAME OVER";
+        hudStatus.classList.add("is-stalled");
+      } else if (levelComplete) {
         hudStatus.textContent = "COMPLETE";
         hudStatus.classList.add("is-complete");
       } else if (winchStalled) {
         hudStatus.textContent = "STALLED";
         hudStatus.classList.add("is-stalled");
       } else {
-        hudStatus.textContent = "IN PROGRESS";
+        hudStatus.textContent = "PLAYING";
       }
     }
     if (dampSpongeBtn) {
       dampSpongeBtn.textContent = `🧽 DAMP SPONGE (${spongeUsesLeft})`;
-      dampSpongeBtn.disabled = spongeUsesLeft <= 0 || levelComplete;
+      dampSpongeBtn.disabled = gameState !== GAME_STATES.PLAYING || spongeUsesLeft <= 0 || levelComplete;
     }
     if (nextLevelBtn) {
-      nextLevelBtn.disabled = !levelComplete;
+      nextLevelBtn.disabled = !(gameState === GAME_STATES.PLAYING && levelComplete);
     }
   }
 
@@ -1799,18 +1839,41 @@
     dampSpongeBtn.addEventListener("click", useDampSponge);
   }
 
+  function startFreshGame() {
+    score = 0;
+    lastPlasterBonus = 0;
+    currentLevel = 1;
+    currentPhase = 1;
+    levelComplete = false;
+    spongeUsesLeft = MAX_SPONGE_USES;
+    plasterTimeLeft = PLASTER_DURATION;
+    plasterDry = false;
+    ropeTension = 0;
+    ropeSnapTimer = 0;
+    barge.reset();
+    loadLevel(1);
+    detectRailChargeConflicts();
+    setGameState(GAME_STATES.SCREENING, 1.5);
+  }
+
   function advanceToNextLevel() {
     if (!levelComplete) return;
+    setGameState(GAME_STATES.PHASE_TRANSITION, 1.4);
+  }
+
+  function beginNextLevelAfterTransition() {
     currentPhase = Math.min(TOTAL_PHASES, currentPhase + 1);
     currentLevel += 1;
     levelComplete = false;
     spongeUsesLeft = MAX_SPONGE_USES;
     plasterTimeLeft = PLASTER_DURATION;
     plasterDry = false;
+    ropeTension = 0;
+    ropeSnapTimer = 0;
     barge.reset();
     loadLevel(currentLevel);
     detectRailChargeConflicts();
-    syncHud();
+    setGameState(GAME_STATES.SCREENING, 1.5);
   }
 
   if (nextLevelBtn) {
@@ -2006,8 +2069,15 @@
       barge.docked = true;
       if (!winchStalled && !levelComplete) {
         levelComplete = true;
+        // Award score based on remaining wet plaster percentage
+        lastPlasterBonus = Math.round((plasterTimeLeft / PLASTER_DURATION) * 1000);
+        score += lastPlasterBonus;
         playMosaicChime();
-        syncHud();
+        if (currentLevel >= 2) {
+          setGameState(GAME_STATES.VICTORY);
+        } else {
+          syncHud();
+        }
       }
     } else {
       barge.docked = false;
@@ -2440,17 +2510,109 @@
   let lastTime = performance.now();
   syncHud();
 
+  function drawStateOverlay() {
+    if (gameState === GAME_STATES.PLAYING) return;
+
+    ctx.save();
+    if (gameState === GAME_STATES.SCREENING) {
+      ctx.fillStyle = "rgba(42, 28, 14, 0.24)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "rgba(62, 40, 20, 0.88)";
+      ctx.fillRect(W * 0.5 - 165, H * 0.5 - 28, 330, 56);
+      ctx.strokeStyle = "#d9b86c";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(W * 0.5 - 165, H * 0.5 - 28, 330, 56);
+      ctx.fillStyle = "#fff2d1";
+      ctx.font = 'bold 16px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`INSPECTING LEVEL ${currentLevel}…`, W * 0.5, H * 0.5 + 1);
+      ctx.restore();
+      return;
+    }
+
+    // Dimmed parchment overlay for START, PHASE_TRANSITION, VICTORY, GAME_OVER
+    ctx.fillStyle = "rgba(32, 20, 10, 0.58)";
+    ctx.fillRect(0, 0, W, H);
+
+    const bw = 420;
+    const bh = 156;
+    const bx = (W - bw) * 0.5;
+    const by = (H - bh) * 0.5;
+    ctx.fillStyle = "#efe0be";
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = "#7a5328";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bx, by, bw, bh);
+    ctx.strokeStyle = "#d4ab5a";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 6, by + 6, bw - 12, bh - 12);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#3c2411";
+
+    if (gameState === GAME_STATES.START) {
+      ctx.font = 'bold 26px "Palatino Linotype", Georgia, serif';
+      ctx.fillText("FRESCO CAPSTAN", W * 0.5, by + 48);
+      ctx.font = 'italic 13px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#5c3e20";
+      ctx.fillText("Haul the river barge before the lime plaster dries.", W * 0.5, by + 84);
+      ctx.font = 'bold 14px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#8f4226";
+      ctx.fillText("CLICK ANYWHERE TO START", W * 0.5, by + 120);
+    } else if (gameState === GAME_STATES.PHASE_TRANSITION) {
+      ctx.font = 'bold 22px "Palatino Linotype", Georgia, serif';
+      ctx.fillText(`PHASE ${currentLevel} COMPLETE`, W * 0.5, by + 50);
+      ctx.font = '14px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#4d6b38";
+      ctx.fillText(`Wet Plaster Bonus: +${lastPlasterBonus}`, W * 0.5, by + 86);
+      ctx.font = 'italic 13px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#5c3e20";
+      ctx.fillText("Preparing arched dome scaffold…", W * 0.5, by + 118);
+    } else if (gameState === GAME_STATES.VICTORY) {
+      ctx.font = 'bold 24px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#3a6128";
+      ctx.fillText("VICTORY!", W * 0.5, by + 46);
+      ctx.font = 'bold 16px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#3c2411";
+      ctx.fillText(`Final Score: ${score}`, W * 0.5, by + 84);
+      ctx.font = 'bold 13px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#8f4226";
+      ctx.fillText("CLICK TO PLAY AGAIN", W * 0.5, by + 120);
+    } else if (gameState === GAME_STATES.GAME_OVER) {
+      ctx.font = 'bold 24px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#8f2c1c";
+      ctx.fillText("GAME OVER", W * 0.5, by + 46);
+      ctx.font = 'bold 15px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#3c2411";
+      ctx.fillText(`Score: ${score}`, W * 0.5, by + 84);
+      ctx.font = 'bold 13px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = "#8f4226";
+      ctx.fillText("CLICK TO RETRY", W * 0.5, by + 120);
+    }
+    ctx.restore();
+  }
+
   function render(now) {
     const dt = Math.min(0.05, Math.max(0, (now - lastTime) * 0.001));
     lastTime = now;
     const t = now * 0.001;
 
-    updatePlasterTimer(dt);
-    updateRiverCurrent(dt);
-    updateWaterAmbience();
-    updatePlasterDustHazard(dt);
-    const haulForce = updateCapstans(dt);
-    updateBarge(dt, haulForce);
+    if (gameState === GAME_STATES.SCREENING) {
+      stateTimer -= dt;
+      if (stateTimer <= 0) setGameState(GAME_STATES.PLAYING);
+    } else if (gameState === GAME_STATES.PHASE_TRANSITION) {
+      stateTimer -= dt;
+      if (stateTimer <= 0) beginNextLevelAfterTransition();
+    } else if (gameState === GAME_STATES.PLAYING) {
+      updatePlasterTimer(dt);
+      updateRiverCurrent(dt);
+      updateWaterAmbience();
+      updatePlasterDustHazard(dt);
+      const haulForce = updateCapstans(dt);
+      updateBarge(dt, haulForce);
+    }
 
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(backdrop, 0, 0);
@@ -2475,6 +2637,7 @@
     }
     drawTensionGauge(t);
     drawCompletionBanner();
+    drawStateOverlay();
     drawFrescoBorder();
     requestAnimationFrame(render);
   }
