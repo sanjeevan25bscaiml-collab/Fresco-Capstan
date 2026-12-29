@@ -591,11 +591,340 @@
     ctx.restore();
   }
 
+  // Target dock on the right side of the river channel
+  const dock = {
+    x: 736,
+    y: RIVER_TOP - 8,
+    width: 152,
+    height: 16,
+    deckY: RIVER_TOP - 8,
+    mooringX: 748,
+    mooringY: RIVER_TOP - 16
+  };
+
+  // Heavy wooden barge entity with a leftward river current force
+  const CURRENT_FORCE = -38; // px/s^2 pulling left
+  const WATER_DRAG = 1.6;    // linear hydrodynamic damping
+  const barge = {
+    x: 420,
+    y: RIVER_TOP + 22,
+    width: 164,
+    height: 44,
+    vx: 0,
+    bobPhase: 0,
+    docked: false,
+    reset() {
+      this.x = 420;
+      this.vx = 0;
+      this.docked = false;
+    },
+    get bowX() {
+      return this.x + this.width;
+    },
+    get hitchX() {
+      return this.x + this.width - 10;
+    },
+    get hitchY() {
+      return this.y - 10 + Math.sin(this.bobPhase) * 2.2;
+    }
+  };
+
+  function drawTargetDock(t) {
+    ctx.save();
+
+    // Submerged piling reflections in the river
+    const pilings = [dock.x + 14, dock.x + 62, dock.x + 112, dock.x + 144];
+    for (const px of pilings) {
+      const rg = ctx.createLinearGradient(px, RIVER_TOP, px, RIVER_TOP + 54);
+      rg.addColorStop(0, "rgba(56, 36, 18, 0.42)");
+      rg.addColorStop(1, "rgba(56, 36, 18, 0)");
+      ctx.fillStyle = rg;
+      ctx.fillRect(px - 6, RIVER_TOP, 12, 54);
+    }
+
+    // Timber pilings extending into the river
+    for (const px of pilings) {
+      const ph = 52;
+      const pg = ctx.createLinearGradient(px - 7, 0, px + 7, 0);
+      pg.addColorStop(0, "#6d4828");
+      pg.addColorStop(0.35, "#8f633a");
+      pg.addColorStop(1, "#4b2f17");
+      ctx.fillStyle = pg;
+      ctx.fillRect(px - 7, dock.deckY + 6, 14, ph);
+
+      // Damp waterline moss on piling
+      ctx.fillStyle = "rgba(38, 54, 38, 0.42)";
+      ctx.fillRect(px - 7, RIVER_TOP - 2, 14, 14);
+
+      ctx.strokeStyle = "#36200f";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(px - 7, dock.deckY + 6, 14, ph);
+
+      // Ripple ring at waterline
+      ctx.strokeStyle = "rgba(232, 222, 194, 0.4)";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(px, RIVER_TOP + 18 + Math.sin(t * 1.8 + px) * 0.8, 12, 3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Heavy horizontal deck beams & planks
+    const dg = ctx.createLinearGradient(0, dock.deckY, 0, dock.deckY + dock.height);
+    dg.addColorStop(0, "#b08452");
+    dg.addColorStop(0.45, "#8e6239");
+    dg.addColorStop(1, "#5c3b1e");
+    ctx.fillStyle = dg;
+    ctx.fillRect(dock.x, dock.deckY, dock.width, dock.height);
+
+    // Individual plank joints
+    ctx.strokeStyle = "rgba(52, 30, 14, 0.55)";
+    ctx.lineWidth = 1;
+    for (let x = dock.x + 14; x < dock.x + dock.width; x += 14) {
+      ctx.beginPath();
+      ctx.moveTo(x, dock.deckY);
+      ctx.lineTo(x, dock.deckY + dock.height);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = "#3a2210";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(dock.x, dock.deckY, dock.width, dock.height);
+
+    // Mooring bollard at the dock edge
+    ctx.fillStyle = "#6e4b2b";
+    ctx.fillRect(dock.mooringX - 6, dock.deckY - 14, 12, 14);
+    ctx.fillStyle = "#9c7044";
+    ctx.fillRect(dock.mooringX - 8, dock.deckY - 16, 16, 5);
+    ctx.strokeStyle = "#36200f";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(dock.mooringX - 6, dock.deckY - 14, 12, 14);
+    ctx.strokeRect(dock.mooringX - 8, dock.deckY - 16, 16, 5);
+
+    // Subtle Renaissance target banner/marker above the dock
+    const poleX = dock.x + 34;
+    ctx.strokeStyle = "#4b3019";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(poleX, dock.deckY);
+    ctx.lineTo(poleX, dock.deckY - 56);
+    ctx.stroke();
+
+    // Small ochre/crimson target pennant swaying gently in the breeze
+    const wave = Math.sin(t * 2.4) * 3;
+    ctx.fillStyle = barge.docked ? "#5f8c52" : "#a84a36";
+    ctx.beginPath();
+    ctx.moveTo(poleX, dock.deckY - 54);
+    ctx.quadraticCurveTo(poleX + 18, dock.deckY - 52 + wave, poleX + 36, dock.deckY - 46 + wave * 0.6);
+    ctx.lineTo(poleX, dock.deckY - 38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#442214";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Small brass finial
+    ctx.fillStyle = "#d4b06a";
+    ctx.beginPath();
+    ctx.arc(poleX, dock.deckY - 57, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Label in faint sepia ink on the stone quay edge above dock
+    ctx.fillStyle = "rgba(62, 38, 18, 0.72)";
+    ctx.font = 'italic 12px "Palatino Linotype", Georgia, serif';
+    ctx.textAlign = "center";
+    ctx.fillText("TARGET DOCK", dock.x + dock.width * 0.54, dock.deckY - 22);
+
+    ctx.restore();
+  }
+
+  function updateBarge(dt) {
+    barge.bobPhase += dt * 1.9;
+
+    // Apply continuous leftward river current force
+    barge.vx += CURRENT_FORCE * dt;
+    // Linear water drag for terminal drift velocity
+    barge.vx -= barge.vx * WATER_DRAG * dt;
+
+    barge.x += barge.vx * dt;
+
+    // Clamp at the left edge of the fresco frame
+    const minX = 28;
+    if (barge.x <= minX) {
+      barge.x = minX;
+      barge.vx = Math.max(0, barge.vx);
+    }
+
+    // Stop flush against the target dock on the right
+    const maxX = dock.x - barge.width + 6;
+    if (barge.x >= maxX) {
+      barge.x = maxX;
+      barge.vx = Math.min(0, barge.vx);
+      barge.docked = true;
+    } else {
+      barge.docked = false;
+    }
+  }
+
+  function drawBarge(t) {
+    const bob = Math.sin(barge.bobPhase) * 2.2;
+    const tilt = Math.sin(barge.bobPhase * 0.8 + 0.6) * 0.012;
+    const cx = barge.x + barge.width * 0.5;
+    const cy = barge.y + bob;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+
+    const hw = barge.width * 0.5;
+    const hullH = barge.height;
+
+    // Soft hull reflection in water
+    const rg = ctx.createLinearGradient(0, 4, 0, hullH + 18);
+    rg.addColorStop(0, "rgba(42, 26, 12, 0.36)");
+    rg.addColorStop(1, "rgba(42, 26, 12, 0)");
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.moveTo(-hw + 12, 6);
+    ctx.lineTo(hw - 12, 6);
+    ctx.lineTo(hw - 28, hullH + 14);
+    ctx.lineTo(-hw + 28, hullH + 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cargo crates & barrels resting on deck
+    // Left barrel
+    ctx.fillStyle = "#8a5a32";
+    ctx.fillRect(-hw + 30, -26, 26, 24);
+    ctx.strokeStyle = "#3a2210";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-hw + 30, -26, 26, 24);
+    ctx.fillStyle = "#483a2e";
+    ctx.fillRect(-hw + 30, -20, 26, 3);
+    ctx.fillRect(-hw + 30, -10, 26, 3);
+
+    // Center timber crate
+    ctx.fillStyle = "#a37444";
+    ctx.fillRect(-20, -32, 46, 30);
+    ctx.strokeStyle = "#3a2210";
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(-20, -32, 46, 30);
+    // Diagonal crate brace
+    ctx.beginPath();
+    ctx.moveTo(-20, -32);
+    ctx.lineTo(26, -2);
+    ctx.moveTo(26, -32);
+    ctx.lineTo(-20, -2);
+    ctx.strokeStyle = "rgba(58, 34, 16, 0.55)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Right stone block / sack load
+    ctx.fillStyle = "#b5a07c";
+    ctx.fillRect(32, -20, 26, 18);
+    ctx.strokeStyle = "#4d3820";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(32, -20, 26, 18);
+
+    // Heavy wooden hull
+    const hg = ctx.createLinearGradient(0, -8, 0, 22);
+    hg.addColorStop(0, "#8d5e35");
+    hg.addColorStop(0.45, "#6f4726");
+    hg.addColorStop(1, "#442a15");
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.moveTo(-hw, -10);
+    ctx.lineTo(hw, -10);
+    ctx.quadraticCurveTo(hw - 4, 14, hw - 24, 20);
+    ctx.lineTo(-hw + 24, 20);
+    ctx.quadraticCurveTo(-hw + 4, 14, -hw, -10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hull plank seams
+    ctx.strokeStyle = "rgba(38, 22, 10, 0.52)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-hw + 5, 0);
+    ctx.lineTo(hw - 5, 0);
+    ctx.moveTo(-hw + 12, 10);
+    ctx.lineTo(hw - 12, 10);
+    ctx.stroke();
+
+    // Vertical rib framing bands
+    for (let rx = -hw + 28; rx <= hw - 28; rx += 26) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -9);
+      ctx.lineTo(rx, 19);
+      ctx.stroke();
+    }
+
+    // Top gunwale rail
+    ctx.fillStyle = "#ab7d4a";
+    ctx.fillRect(-hw - 2, -13, barge.width + 4, 5);
+    ctx.strokeStyle = "#36200f";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-hw - 2, -13, barge.width + 4, 5);
+
+    // Hull outline
+    ctx.strokeStyle = "#2d1a0c";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-hw, -10);
+    ctx.lineTo(hw, -10);
+    ctx.quadraticCurveTo(hw - 4, 14, hw - 24, 20);
+    ctx.lineTo(-hw + 24, 20);
+    ctx.quadraticCurveTo(-hw + 4, 14, -hw, -10);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Iron bow mooring ring (facing the target dock on the right)
+    ctx.strokeStyle = "#3b352f";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(hw - 10, -10, 5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Waterline foam & current wake curling around the hull
+    ctx.strokeStyle = "rgba(235, 226, 198, 0.52)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let x = -hw + 10; x <= hw - 10; x += 10) {
+      const y = 18 + Math.sin(x * 0.12 + t * 3.2) * 1.4;
+      if (x === -hw + 10) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Subtle leftward current arrow indicator beneath the bow
+    ctx.strokeStyle = "rgba(235, 224, 195, 0.38)";
+    ctx.lineWidth = 1.2;
+    const arrowY = 30;
+    const arrowShift = ((t * 22) % 18);
+    ctx.beginPath();
+    ctx.moveTo(14 - arrowShift, arrowY);
+    ctx.lineTo(-18 - arrowShift, arrowY);
+    ctx.moveTo(-12 - arrowShift, arrowY - 4);
+    ctx.lineTo(-18 - arrowShift, arrowY);
+    ctx.lineTo(-12 - arrowShift, arrowY + 4);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  let lastTime = performance.now();
+
   function render(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - lastTime) * 0.001));
+    lastTime = now;
     const t = now * 0.001;
+
+    updateBarge(dt);
+
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(backdrop, 0, 0);
     drawRiverChannel(t);
+    drawTargetDock(t);
+    drawBarge(t);
     drawDustMotes(t);
     drawFrescoBorder();
     requestAnimationFrame(render);
