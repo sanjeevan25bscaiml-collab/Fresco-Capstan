@@ -859,6 +859,140 @@
     syncHud();
   }
 
+  // Subtle Web Audio API sound effects (lazy-initialized on first user gesture)
+  let audioCtx = null;
+  let waterGain = null;
+  let waterFilter = null;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+      startWaterAmbience();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function startWaterAmbience() {
+    if (!audioCtx) return;
+    const bufferSize = audioCtx.sampleRate * 2;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    noise.loop = true;
+
+    waterFilter = audioCtx.createBiquadFilter();
+    waterFilter.type = "bandpass";
+    waterFilter.frequency.value = 340;
+    waterFilter.Q.value = 0.7;
+
+    waterGain = audioCtx.createGain();
+    waterGain.gain.value = 0.018;
+
+    noise.connect(waterFilter);
+    waterFilter.connect(waterGain);
+    waterGain.connect(audioCtx.destination);
+    noise.start();
+  }
+
+  function updateWaterAmbience() {
+    if (!waterGain || !waterFilter || !audioCtx) return;
+    const ratio = Math.min(1, Math.abs(currentForce) / 64);
+    waterFilter.frequency.setTargetAtTime(240 + ratio * 380, audioCtx.currentTime, 0.25);
+    waterGain.gain.setTargetAtTime(0.01 + ratio * 0.028, audioCtx.currentTime, 0.25);
+  }
+
+  function playRatchetClick() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+
+    // Woody knock body
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(290, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.055);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.065);
+
+    // Crisp wooden tooth tick
+    const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.03), ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.25));
+    }
+    const tick = ac.createBufferSource();
+    tick.buffer = buf;
+    const bp = ac.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1150;
+    bp.Q.value = 1.8;
+    const tg = ac.createGain();
+    tg.gain.value = 0.09;
+    tick.connect(bp);
+    bp.connect(tg);
+    tg.connect(ac.destination);
+    tick.start(now);
+  }
+
+  function playPlasterCrack() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.14), ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const env = Math.exp(-i / (d.length * 0.22));
+      d[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    const hp = ac.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 1600;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(ac.destination);
+    src.start(now);
+  }
+
+  function playMosaicChime() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+    const now = ac.currentTime;
+    notes.forEach((freq, i) => {
+      const t0 = now + i * 0.11;
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.085, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.65);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.68);
+    });
+  }
+
   function getCanvasCoords(evt) {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -886,6 +1020,7 @@
   }
 
   canvas.addEventListener("pointerdown", (evt) => {
+    ensureAudio();
     const pt = getCanvasCoords(evt);
     for (let i = capstanNodes.length - 1; i >= 0; i--) {
       const node = capstanNodes[i];
@@ -968,6 +1103,7 @@
         victim.jamTimer = 3.0;
         victim.windEnergy = 0;
         victim.clickFlash = 0.9;
+        playPlasterCrack();
       }
 
       activeDustHazard = null;
@@ -1031,6 +1167,7 @@
     }
     // Rotate one 60° ratchet tooth clockwise
     node.targetAngle += Math.PI / 3;
+    playRatchetClick();
     // Wind up rope tension & deliver an immediate rightward haul impulse
     node.windEnergy = Math.min(2.6, node.windEnergy + 1.0);
     node.clickFlash = 1.0;
@@ -1869,6 +2006,7 @@
       barge.docked = true;
       if (!winchStalled && !levelComplete) {
         levelComplete = true;
+        playMosaicChime();
         syncHud();
       }
     } else {
@@ -2106,6 +2244,7 @@
     plasterTimeLeft = Math.max(0, plasterTimeLeft - dt);
     if (plasterTimeLeft <= 0) {
       plasterDry = true;
+      playPlasterCrack();
     }
   }
 
@@ -2308,6 +2447,7 @@
 
     updatePlasterTimer(dt);
     updateRiverCurrent(dt);
+    updateWaterAmbience();
     updatePlasterDustHazard(dt);
     const haulForce = updateCapstans(dt);
     updateBarge(dt, haulForce);
