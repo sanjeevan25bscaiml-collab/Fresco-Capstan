@@ -591,37 +591,104 @@
     ctx.restore();
   }
 
-  // Two horizontal scaffold rails above the river with snap slots
-  const rails = [
-    { id: 0, x1: 118, x2: 782, y: 220 },
-    { id: 1, x1: 118, x2: 782, y: 336 }
-  ];
-  const slotXs = [200, 325, 450, 575, 700];
-  const railSlots = [];
-  for (const rail of rails) {
-    slotXs.forEach((sx, idx) => {
-      railSlots.push({
-        id: `${rail.id}-${idx}`,
-        railId: rail.id,
-        slotIndex: idx,
-        x: sx,
-        y: rail.y
-      });
-    });
-  }
+  // Dynamic level scaffold state (Level 1 = 2 horizontal rails / 3 nodes; Level 2 = arched dome / 3 intersecting rails / 5 nodes)
+  let rails = [];
+  let railSlots = [];
+  let capstanNodes = [];
+  let isDomeLevel = false;
 
-  // Three circular plaster-mosaic capstan nodes that snap to rail slots
   // Each node carries a positive (+, terracotta) or negative (-, cobalt) charge
   const CHARGE_STYLES = {
     positive: { symbol: "+", accent: "#b54a2e", hubFill: "#c96240", hubText: "#fff6e6", ringGlow: "rgba(181, 74, 46, 0.45)" },
     negative: { symbol: "−", accent: "#2c5896", hubFill: "#3b6eb5", hubText: "#eef5ff", ringGlow: "rgba(44, 88, 150, 0.45)" }
   };
 
-  const capstanNodes = [
-    { id: 0, label: "I",   charge: "positive", slot: railSlots[1], x: railSlots[1].x, y: railSlots[1].y, r: 28, angle: 0,   targetAngle: 0,   windEnergy: 0, clickFlash: 0, accent: CHARGE_STYLES.positive.accent },
-    { id: 1, label: "II",  charge: "negative", slot: railSlots[3], x: railSlots[3].x, y: railSlots[3].y, r: 28, angle: 0.4, targetAngle: 0.4, windEnergy: 0, clickFlash: 0, accent: CHARGE_STYLES.negative.accent },
-    { id: 2, label: "III", charge: "positive", slot: railSlots[7], x: railSlots[7].x, y: railSlots[7].y, r: 28, angle: 0.8, targetAngle: 0.8, windEnergy: 0, clickFlash: 0, accent: CHARGE_STYLES.positive.accent }
-  ];
+  function makeNode(id, label, charge, slot, angle) {
+    return {
+      id,
+      label,
+      charge,
+      slot,
+      x: slot.x,
+      y: slot.y,
+      r: isDomeLevel ? 24 : 28,
+      angle,
+      targetAngle: angle,
+      windEnergy: 0,
+      clickFlash: 0,
+      accent: CHARGE_STYLES[charge].accent
+    };
+  }
+
+  function lerpPt(x1, y1, x2, y2, t) {
+    return { x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t };
+  }
+
+  function loadLevel(levelNum) {
+    rails = [];
+    railSlots = [];
+    capstanNodes = [];
+
+    if (levelNum === 1) {
+      isDomeLevel = false;
+      rails = [
+        { id: 0, x1: 118, y1: 220, x2: 782, y2: 220 },
+        { id: 1, x1: 118, y1: 336, x2: 782, y2: 336 }
+      ];
+      const slotXs = [200, 325, 450, 575, 700];
+      for (const rail of rails) {
+        slotXs.forEach((sx, idx) => {
+          railSlots.push({
+            id: `${rail.id}-${idx}`,
+            railId: rail.id,
+            slotIndex: idx,
+            x: sx,
+            y: rail.y1
+          });
+        });
+      }
+      capstanNodes = [
+        makeNode(0, "I", "positive", railSlots[1], 0),
+        makeNode(1, "II", "negative", railSlots[3], 0.4),
+        makeNode(2, "III", "positive", railSlots[7], 0.8)
+      ];
+    } else {
+      // Level 2+: Arched dome scaffold with 3 intersecting rails & 5 mixed-charge capstans
+      isDomeLevel = true;
+      rails = [
+        { id: 0, x1: 150, y1: 248, x2: 750, y2: 248 }, // horizontal chord
+        { id: 1, x1: 210, y1: 382, x2: 690, y2: 114 }, // ascending diagonal
+        { id: 2, x1: 690, y1: 382, x2: 210, y2: 114 }  // descending diagonal
+      ];
+
+      // Rail 0 slots (horizontal chord)
+      [0.12, 0.30, 0.70, 0.88].forEach((t, idx) => {
+        const p = lerpPt(rails[0].x1, rails[0].y1, rails[0].x2, rails[0].y2, t);
+        railSlots.push({ id: `0-${idx}`, railId: 0, slotIndex: idx, x: p.x, y: p.y });
+      });
+      // Rail 1 slots (ascending diagonal)
+      [0.16, 0.34, 0.66, 0.84].forEach((t, idx) => {
+        const p = lerpPt(rails[1].x1, rails[1].y1, rails[1].x2, rails[1].y2, t);
+        railSlots.push({ id: `1-${idx}`, railId: 1, slotIndex: idx, x: p.x, y: p.y });
+      });
+      // Rail 2 slots (descending diagonal)
+      [0.16, 0.34, 0.66, 0.84].forEach((t, idx) => {
+        const p = lerpPt(rails[2].x1, rails[2].y1, rails[2].x2, rails[2].y2, t);
+        railSlots.push({ id: `2-${idx}`, railId: 2, slotIndex: idx, x: p.x, y: p.y });
+      });
+
+      // 5 capstan nodes with mixed charges (+, -, +, -, +) — conflict-free starting layout
+      capstanNodes = [
+        makeNode(0, "I",   "positive", railSlots[0],  0.0), // Rail 0 left
+        makeNode(1, "II",  "negative", railSlots[3],  0.3), // Rail 0 right
+        makeNode(2, "III", "positive", railSlots[4],  0.6), // Rail 1 lower-left
+        makeNode(3, "IV",  "negative", railSlots[7],  0.9), // Rail 1 upper-right
+        makeNode(4, "V",   "positive", railSlots[8],  1.2)  // Rail 2 lower-right
+      ];
+    }
+  }
+
+  loadLevel(1);
 
   let draggingNode = null;
   let dragOffsetX = 0;
@@ -773,42 +840,118 @@
   canvas.addEventListener("pointerup", releaseDrag);
   canvas.addEventListener("pointercancel", releaseDrag);
 
+  function drawDomeScaffold() {
+    if (!isDomeLevel) return;
+    ctx.save();
+    const cx = 450;
+    const baseY = QUAY_TOP;
+    const outerR = 310;
+    const innerR = 290;
+
+    // Subtle arched fresco shadow / plaster halo
+    ctx.strokeStyle = "rgba(56, 34, 16, 0.16)";
+    ctx.lineWidth = 28;
+    ctx.beginPath();
+    ctx.arc(cx, baseY - 2, (outerR + innerR) * 0.5, Math.PI, 0, false);
+    ctx.stroke();
+
+    // Main curved timber dome arch
+    ctx.strokeStyle = "#7c522d";
+    ctx.lineWidth = 20;
+    ctx.beginPath();
+    ctx.arc(cx, baseY - 2, (outerR + innerR) * 0.5, Math.PI, 0, false);
+    ctx.stroke();
+
+    // Inner & outer sepia ink outlines of the arch
+    ctx.strokeStyle = "#36200f";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cx, baseY - 2, outerR, Math.PI, 0, false);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, baseY - 2, innerR, Math.PI, 0, false);
+    ctx.stroke();
+
+    // Decorative radial voussoir joint ticks along the dome arch
+    ctx.strokeStyle = "rgba(42, 24, 10, 0.52)";
+    ctx.lineWidth = 1.2;
+    for (let i = 1; i < 12; i++) {
+      const a = Math.PI + (i / 12) * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * innerR, baseY - 2 + Math.sin(a) * innerR);
+      ctx.lineTo(cx + Math.cos(a) * outerR, baseY - 2 + Math.sin(a) * outerR);
+      ctx.stroke();
+    }
+
+    // Carved keystone block at the dome apex
+    ctx.fillStyle = "#b89968";
+    ctx.fillRect(cx - 14, baseY - outerR - 6, 28, 28);
+    ctx.strokeStyle = "#3a2210";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx - 14, baseY - outerR - 6, 28, 28);
+
+    // Subtle brass center boss where the 3 rails intersect
+    ctx.fillStyle = "#8a6838";
+    ctx.beginPath();
+    ctx.arc(450, 248, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#2f1b0d";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "#e0c07a";
+    ctx.beginPath();
+    ctx.arc(450, 248, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function drawScaffoldRails() {
+    drawDomeScaffold();
     ctx.save();
 
     for (const rail of rails) {
+      const dx = rail.x2 - rail.x1;
+      const dy = rail.y2 - rail.y1;
+      const len = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
       const rh = 12;
-      const ry = rail.y - rh / 2;
+
+      ctx.save();
+      ctx.translate(rail.x1, rail.y1);
+      ctx.rotate(angle);
 
       // Shadow behind rail
       ctx.fillStyle = "rgba(48, 28, 12, 0.22)";
-      ctx.fillRect(rail.x1, ry + 3, rail.x2 - rail.x1, rh);
+      ctx.fillRect(0, -rh / 2 + 3, len, rh);
 
       // Timber-and-bronze rail beam
-      const rg = ctx.createLinearGradient(0, ry, 0, ry + rh);
+      const rg = ctx.createLinearGradient(0, -rh / 2, 0, rh / 2);
       rg.addColorStop(0, "#9b6d41");
       rg.addColorStop(0.5, "#744c29");
       rg.addColorStop(1, "#4c3018");
       ctx.fillStyle = rg;
-      ctx.fillRect(rail.x1, ry, rail.x2 - rail.x1, rh);
+      ctx.fillRect(0, -rh / 2, len, rh);
 
       // Center inlaid brass guide track
       ctx.fillStyle = "rgba(212, 176, 106, 0.45)";
-      ctx.fillRect(rail.x1 + 8, rail.y - 1.5, rail.x2 - rail.x1 - 16, 3);
+      ctx.fillRect(8, -1.5, len - 16, 3);
 
       // Rail border
       ctx.strokeStyle = "#36200f";
       ctx.lineWidth = 1.2;
-      ctx.strokeRect(rail.x1, ry, rail.x2 - rail.x1, rh);
+      ctx.strokeRect(0, -rh / 2, len, rh);
 
       // End iron mounting brackets
-      for (const bx of [rail.x1 - 2, rail.x2 - 8]) {
+      for (const bx of [-2, len - 8]) {
         ctx.fillStyle = "#4d433a";
-        ctx.fillRect(bx, ry - 4, 10, rh + 8);
+        ctx.fillRect(bx, -rh / 2 - 4, 10, rh + 8);
         ctx.strokeStyle = "#261d15";
         ctx.lineWidth = 1;
-        ctx.strokeRect(bx, ry - 4, 10, rh + 8);
+        ctx.strokeRect(bx, -rh / 2 - 4, 10, rh + 8);
       }
+
+      ctx.restore();
     }
 
     // Draw rail snap slots
@@ -1146,10 +1289,7 @@
     plasterTimeLeft = PLASTER_DURATION;
     plasterDry = false;
     barge.reset();
-    for (const node of capstanNodes) {
-      node.windEnergy = 0;
-      node.clickFlash = 0;
-    }
+    loadLevel(currentLevel);
     detectRailChargeConflicts();
     syncHud();
   }
