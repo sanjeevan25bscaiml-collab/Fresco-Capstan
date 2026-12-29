@@ -591,6 +591,285 @@
     ctx.restore();
   }
 
+  // Two horizontal scaffold rails above the river with snap slots
+  const rails = [
+    { id: 0, x1: 118, x2: 782, y: 220 },
+    { id: 1, x1: 118, x2: 782, y: 336 }
+  ];
+  const slotXs = [200, 325, 450, 575, 700];
+  const railSlots = [];
+  for (const rail of rails) {
+    slotXs.forEach((sx, idx) => {
+      railSlots.push({
+        id: `${rail.id}-${idx}`,
+        railId: rail.id,
+        slotIndex: idx,
+        x: sx,
+        y: rail.y
+      });
+    });
+  }
+
+  // Three circular plaster-mosaic capstan nodes that snap to rail slots
+  const capstanNodes = [
+    { id: 0, label: "I", slot: railSlots[1], x: railSlots[1].x, y: railSlots[1].y, r: 28, angle: 0, accent: "#a84a36" },
+    { id: 1, label: "II", slot: railSlots[3], x: railSlots[3].x, y: railSlots[3].y, r: 28, angle: 0.4, accent: "#3f6a6c" },
+    { id: 2, label: "III", slot: railSlots[7], x: railSlots[7].x, y: railSlots[7].y, r: 28, angle: 0.8, accent: "#b88a3c" }
+  ];
+
+  let draggingNode = null;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
+  let hoveredNode = null;
+  let nearestSnapSlot = null;
+
+  function getCanvasCoords(evt) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (evt.clientX - rect.left) * (W / rect.width),
+      y: (evt.clientY - rect.top) * (H / rect.height)
+    };
+  }
+
+  function findSlotOccupiedBy(slot, excludeNode) {
+    return capstanNodes.some((n) => n !== excludeNode && n.slot === slot);
+  }
+
+  function findNearestFreeSlot(x, y, excludeNode) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const slot of railSlots) {
+      if (findSlotOccupiedBy(slot, excludeNode)) continue;
+      const d = Math.hypot(x - slot.x, y - slot.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = slot;
+      }
+    }
+    return { slot: best, dist: bestDist };
+  }
+
+  canvas.addEventListener("pointerdown", (evt) => {
+    const pt = getCanvasCoords(evt);
+    for (let i = capstanNodes.length - 1; i >= 0; i--) {
+      const node = capstanNodes[i];
+      if (Math.hypot(pt.x - node.x, pt.y - node.y) <= node.r + 6) {
+        draggingNode = node;
+        dragOffsetX = node.x - pt.x;
+        dragOffsetY = node.y - pt.y;
+        canvas.setPointerCapture(evt.pointerId);
+        canvas.style.cursor = "grabbing";
+        // Move dragged node to top of draw order
+        capstanNodes.splice(i, 1);
+        capstanNodes.push(node);
+        break;
+      }
+    }
+  });
+
+  canvas.addEventListener("pointermove", (evt) => {
+    const pt = getCanvasCoords(evt);
+    if (draggingNode) {
+      draggingNode.x = Math.max(40, Math.min(W - 40, pt.x + dragOffsetX));
+      draggingNode.y = Math.max(40, Math.min(QUAY_TOP - 24, pt.y + dragOffsetY));
+      const { slot } = findNearestFreeSlot(draggingNode.x, draggingNode.y, draggingNode);
+      nearestSnapSlot = slot;
+      return;
+    }
+
+    hoveredNode = null;
+    for (let i = capstanNodes.length - 1; i >= 0; i--) {
+      const node = capstanNodes[i];
+      if (Math.hypot(pt.x - node.x, pt.y - node.y) <= node.r + 6) {
+        hoveredNode = node;
+        break;
+      }
+    }
+    canvas.style.cursor = hoveredNode ? "grab" : "default";
+  });
+
+  function releaseDrag() {
+    if (!draggingNode) return;
+    const { slot } = findNearestFreeSlot(draggingNode.x, draggingNode.y, draggingNode);
+    if (slot) {
+      draggingNode.slot = slot;
+      draggingNode.x = slot.x;
+      draggingNode.y = slot.y;
+    } else if (draggingNode.slot) {
+      draggingNode.x = draggingNode.slot.x;
+      draggingNode.y = draggingNode.slot.y;
+    }
+    draggingNode = null;
+    nearestSnapSlot = null;
+    canvas.style.cursor = hoveredNode ? "grab" : "default";
+  }
+
+  canvas.addEventListener("pointerup", releaseDrag);
+  canvas.addEventListener("pointercancel", releaseDrag);
+
+  function drawScaffoldRails() {
+    ctx.save();
+
+    for (const rail of rails) {
+      const rh = 12;
+      const ry = rail.y - rh / 2;
+
+      // Shadow behind rail
+      ctx.fillStyle = "rgba(48, 28, 12, 0.22)";
+      ctx.fillRect(rail.x1, ry + 3, rail.x2 - rail.x1, rh);
+
+      // Timber-and-bronze rail beam
+      const rg = ctx.createLinearGradient(0, ry, 0, ry + rh);
+      rg.addColorStop(0, "#9b6d41");
+      rg.addColorStop(0.5, "#744c29");
+      rg.addColorStop(1, "#4c3018");
+      ctx.fillStyle = rg;
+      ctx.fillRect(rail.x1, ry, rail.x2 - rail.x1, rh);
+
+      // Center inlaid brass guide track
+      ctx.fillStyle = "rgba(212, 176, 106, 0.45)";
+      ctx.fillRect(rail.x1 + 8, rail.y - 1.5, rail.x2 - rail.x1 - 16, 3);
+
+      // Rail border
+      ctx.strokeStyle = "#36200f";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(rail.x1, ry, rail.x2 - rail.x1, rh);
+
+      // End iron mounting brackets
+      for (const bx of [rail.x1 - 2, rail.x2 - 8]) {
+        ctx.fillStyle = "#4d433a";
+        ctx.fillRect(bx, ry - 4, 10, rh + 8);
+        ctx.strokeStyle = "#261d15";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, ry - 4, 10, rh + 8);
+      }
+    }
+
+    // Draw rail snap slots
+    for (const slot of railSlots) {
+      const occupied = findSlotOccupiedBy(slot, draggingNode);
+      const isTarget = draggingNode && nearestSnapSlot === slot;
+
+      ctx.save();
+      ctx.translate(slot.x, slot.y);
+
+      // Outer slot recess ring
+      ctx.fillStyle = isTarget ? "rgba(232, 194, 104, 0.85)" : "#d9c298";
+      ctx.beginPath();
+      ctx.arc(0, 0, isTarget ? 11 : 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = isTarget ? "#8a5a14" : "#4a3019";
+      ctx.lineWidth = isTarget ? 2 : 1.2;
+      ctx.stroke();
+
+      // Inner socket dot
+      ctx.fillStyle = occupied ? "#705338" : "#3f2a18";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Highlight halo while dragging
+      if (draggingNode && !occupied) {
+        ctx.strokeStyle = isTarget ? "rgba(244, 212, 128, 0.9)" : "rgba(244, 218, 152, 0.4)";
+        ctx.lineWidth = isTarget ? 2 : 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(0, 0, isTarget ? 32 : 20, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawCapstanNodes() {
+    for (const node of capstanNodes) {
+      const isDragged = node === draggingNode;
+      const isHovered = node === hoveredNode && !draggingNode;
+      const r = node.r;
+
+      ctx.save();
+      ctx.translate(node.x, node.y);
+
+      // Elevated drop shadow
+      ctx.fillStyle = isDragged ? "rgba(38, 22, 10, 0.34)" : "rgba(38, 22, 10, 0.24)";
+      ctx.beginPath();
+      ctx.arc(isDragged ? 6 : 3, isDragged ? 8 : 4, r + 1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer plaster disc base
+      ctx.fillStyle = "#efe0be";
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Mosaic tesserae ring (alternating accent & warm ivory tiles)
+      const tiles = 12;
+      const innerR = r - 9;
+      for (let i = 0; i < tiles; i++) {
+        const a0 = (i / tiles) * Math.PI * 2 + node.angle;
+        const a1 = ((i + 1) / tiles) * Math.PI * 2 + node.angle;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 2, a0 + 0.04, a1 - 0.04);
+        ctx.arc(0, 0, innerR, a1 - 0.04, a0 + 0.04, true);
+        ctx.closePath();
+        ctx.fillStyle = i % 2 === 0 ? node.accent : "#d8be8f";
+        ctx.fill();
+        ctx.strokeStyle = "#4d331c";
+        ctx.lineWidth = 0.75;
+        ctx.stroke();
+      }
+
+      // Inner recessed plaster field
+      ctx.fillStyle = "#e6d2aa";
+      ctx.beginPath();
+      ctx.arc(0, 0, innerR - 1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Four radiating capstan spoke bars
+      ctx.save();
+      ctx.rotate(node.angle);
+      ctx.strokeStyle = "#6e4826";
+      ctx.lineWidth = 4;
+      for (let s = 0; s < 4; s++) {
+        const sa = (s * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(sa) * 5, Math.sin(sa) * 5);
+        ctx.lineTo(Math.cos(sa) * (innerR - 2), Math.sin(sa) * (innerR - 2));
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Central brass hub
+      ctx.fillStyle = "#c9a255";
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#3f2812";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Roman numeral mark
+      ctx.fillStyle = "#2d1a0b";
+      ctx.font = 'bold 9px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(node.label, 0, 0.5);
+
+      // Outer ink ring (highlights softly on hover/drag)
+      ctx.strokeStyle = isDragged || isHovered ? "#d4a64a" : "#3c2411";
+      ctx.lineWidth = isDragged || isHovered ? 2.4 : 1.7;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   // Target dock on the right side of the river channel
   const dock = {
     x: 736,
@@ -922,6 +1201,8 @@
 
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(backdrop, 0, 0);
+    drawScaffoldRails();
+    drawCapstanNodes();
     drawRiverChannel(t);
     drawTargetDock(t);
     drawBarge(t);
