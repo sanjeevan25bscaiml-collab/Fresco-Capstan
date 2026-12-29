@@ -1843,15 +1843,19 @@
   function updateBarge(dt, haulForce) {
     barge.bobPhase += dt * 1.9;
 
+    // On Level 2+, a second tied barge increases total weight against the shifting current
+    const weightFactor = isDomeLevel ? 1.65 : 1.0;
+    const effectiveHaul = haulForce / weightFactor;
+
     // Apply periodic river current force + rightward capstan haul force
-    barge.vx += (currentForce + haulForce) * dt;
+    barge.vx += (currentForce + effectiveHaul) * dt;
     // Linear water drag for terminal drift velocity
     barge.vx -= barge.vx * WATER_DRAG * dt;
 
     barge.x += barge.vx * dt;
 
-    // Clamp at the left edge of the fresco frame
-    const minX = 28;
+    // Clamp at the left edge of the fresco frame (keep trailing tied barge visible on Level 2+)
+    const minX = isDomeLevel ? 176 : 28;
     if (barge.x <= minX) {
       barge.x = minX;
       barge.vx = Math.max(0, barge.vx);
@@ -2016,6 +2020,80 @@
     ctx.stroke();
 
     ctx.restore();
+
+    // Level 2+: draw second tied barge trailing behind the lead barge
+    if (isDomeLevel) {
+      const tw = 128;
+      const tGap = 24;
+      const tBob = Math.sin(barge.bobPhase - 0.9) * 2.0;
+      const tTilt = Math.sin(barge.bobPhase * 0.75 + 1.2) * 0.011;
+      const tcx = barge.x - tGap - tw * 0.5;
+      const tcy = barge.y + tBob;
+      const thw = tw * 0.5;
+
+      // Heavy hemp tow rope linking trailing barge bow to lead barge stern
+      const ropeStartX = barge.x - tGap - 6;
+      const ropeStartY = tcy - 8;
+      const ropeEndX = barge.x + 4;
+      const ropeEndY = cy - 9;
+      const sag = Math.max(2, 10 - Math.abs(barge.vx) * 0.08);
+      ctx.save();
+      ctx.strokeStyle = "rgba(38, 22, 10, 0.3)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ropeStartX, ropeStartY + 2);
+      ctx.quadraticCurveTo((ropeStartX + ropeEndX) * 0.5, (ropeStartY + ropeEndY) * 0.5 + sag + 2, ropeEndX, ropeEndY + 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#d9b574";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(ropeStartX, ropeStartY);
+      ctx.quadraticCurveTo((ropeStartX + ropeEndX) * 0.5, (ropeStartY + ropeEndY) * 0.5 + sag, ropeEndX, ropeEndY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw trailing barge hull & cargo
+      ctx.save();
+      ctx.translate(tcx, tcy);
+      ctx.rotate(tTilt);
+
+      // Cargo crates
+      ctx.fillStyle = "#96693d";
+      ctx.fillRect(-thw + 22, -24, 34, 22);
+      ctx.strokeStyle = "#3a2210";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-thw + 22, -24, 34, 22);
+      ctx.fillStyle = "#b09976";
+      ctx.fillRect(6, -18, 30, 16);
+      ctx.strokeRect(6, -18, 30, 16);
+
+      // Hull
+      const thg = ctx.createLinearGradient(0, -8, 0, 20);
+      thg.addColorStop(0, "#835731");
+      thg.addColorStop(0.5, "#644022");
+      thg.addColorStop(1, "#3f2612");
+      ctx.fillStyle = thg;
+      ctx.beginPath();
+      ctx.moveTo(-thw, -9);
+      ctx.lineTo(thw, -9);
+      ctx.quadraticCurveTo(thw - 4, 12, thw - 20, 18);
+      ctx.lineTo(-thw + 20, 18);
+      ctx.quadraticCurveTo(-thw + 4, 12, -thw, -9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#2d1a0c";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Top rail
+      ctx.fillStyle = "#a37544";
+      ctx.fillRect(-thw - 2, -12, tw + 4, 4.5);
+      ctx.strokeStyle = "#36200f";
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(-thw - 2, -12, tw + 4, 4.5);
+
+      ctx.restore();
+    }
   }
 
   // Drying lime plaster timer (30 seconds, wet cream -> cracked stone)
@@ -2210,7 +2288,13 @@
     ctx.font = 'bold 15px "Palatino Linotype", Georgia, serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(`LEVEL ${currentLevel} COMPLETE — BARGE DOCKED`, W * 0.5, by + bh * 0.5 + 0.5);
+    ctx.fillText(
+      isDomeLevel
+        ? `LEVEL ${currentLevel} COMPLETE — BOTH BARGES DOCKED`
+        : `LEVEL ${currentLevel} COMPLETE — BARGE DOCKED`,
+      W * 0.5,
+      by + bh * 0.5 + 0.5
+    );
     ctx.restore();
   }
 
