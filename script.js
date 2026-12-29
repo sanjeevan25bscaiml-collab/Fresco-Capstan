@@ -612,14 +612,17 @@
 
   // Three circular plaster-mosaic capstan nodes that snap to rail slots
   const capstanNodes = [
-    { id: 0, label: "I", slot: railSlots[1], x: railSlots[1].x, y: railSlots[1].y, r: 28, angle: 0, accent: "#a84a36" },
-    { id: 1, label: "II", slot: railSlots[3], x: railSlots[3].x, y: railSlots[3].y, r: 28, angle: 0.4, accent: "#3f6a6c" },
-    { id: 2, label: "III", slot: railSlots[7], x: railSlots[7].x, y: railSlots[7].y, r: 28, angle: 0.8, accent: "#b88a3c" }
+    { id: 0, label: "I", slot: railSlots[1], x: railSlots[1].x, y: railSlots[1].y, r: 28, angle: 0, targetAngle: 0, windEnergy: 0, clickFlash: 0, accent: "#a84a36" },
+    { id: 1, label: "II", slot: railSlots[3], x: railSlots[3].x, y: railSlots[3].y, r: 28, angle: 0.4, targetAngle: 0.4, windEnergy: 0, clickFlash: 0, accent: "#3f6a6c" },
+    { id: 2, label: "III", slot: railSlots[7], x: railSlots[7].x, y: railSlots[7].y, r: 28, angle: 0.8, targetAngle: 0.8, windEnergy: 0, clickFlash: 0, accent: "#b88a3c" }
   ];
 
   let draggingNode = null;
   let dragOffsetX = 0;
   let dragOffsetY = 0;
+  let pointerDownX = 0;
+  let pointerDownY = 0;
+  let dragMoved = false;
   let hoveredNode = null;
   let nearestSnapSlot = null;
 
@@ -657,6 +660,9 @@
         draggingNode = node;
         dragOffsetX = node.x - pt.x;
         dragOffsetY = node.y - pt.y;
+        pointerDownX = pt.x;
+        pointerDownY = pt.y;
+        dragMoved = false;
         canvas.setPointerCapture(evt.pointerId);
         canvas.style.cursor = "grabbing";
         // Move dragged node to top of draw order
@@ -670,10 +676,15 @@
   canvas.addEventListener("pointermove", (evt) => {
     const pt = getCanvasCoords(evt);
     if (draggingNode) {
-      draggingNode.x = Math.max(40, Math.min(W - 40, pt.x + dragOffsetX));
-      draggingNode.y = Math.max(40, Math.min(QUAY_TOP - 24, pt.y + dragOffsetY));
-      const { slot } = findNearestFreeSlot(draggingNode.x, draggingNode.y, draggingNode);
-      nearestSnapSlot = slot;
+      if (Math.hypot(pt.x - pointerDownX, pt.y - pointerDownY) > 6) {
+        dragMoved = true;
+      }
+      if (dragMoved) {
+        draggingNode.x = Math.max(40, Math.min(W - 40, pt.x + dragOffsetX));
+        draggingNode.y = Math.max(40, Math.min(QUAY_TOP - 24, pt.y + dragOffsetY));
+        const { slot } = findNearestFreeSlot(draggingNode.x, draggingNode.y, draggingNode);
+        nearestSnapSlot = slot;
+      }
       return;
     }
 
@@ -688,16 +699,32 @@
     canvas.style.cursor = hoveredNode ? "grab" : "default";
   });
 
+  function triggerRatchetClick(node) {
+    // Rotate one 60° ratchet tooth clockwise
+    node.targetAngle += Math.PI / 3;
+    // Wind up rope tension & deliver an immediate rightward haul impulse
+    node.windEnergy = Math.min(2.6, node.windEnergy + 1.0);
+    node.clickFlash = 1.0;
+    if (!barge.docked) {
+      barge.vx += 24;
+    }
+  }
+
   function releaseDrag() {
     if (!draggingNode) return;
-    const { slot } = findNearestFreeSlot(draggingNode.x, draggingNode.y, draggingNode);
-    if (slot) {
-      draggingNode.slot = slot;
-      draggingNode.x = slot.x;
-      draggingNode.y = slot.y;
-    } else if (draggingNode.slot) {
-      draggingNode.x = draggingNode.slot.x;
-      draggingNode.y = draggingNode.slot.y;
+    if (!dragMoved) {
+      // Short press/click triggers the ratchet rotation & winds the rope
+      triggerRatchetClick(draggingNode);
+    } else {
+      const { slot } = findNearestFreeSlot(draggingNode.x, draggingNode.y, draggingNode);
+      if (slot) {
+        draggingNode.slot = slot;
+        draggingNode.x = slot.x;
+        draggingNode.y = slot.y;
+      } else if (draggingNode.slot) {
+        draggingNode.x = draggingNode.slot.x;
+        draggingNode.y = draggingNode.slot.y;
+      }
     }
     draggingNode = null;
     nearestSnapSlot = null;
@@ -866,8 +893,95 @@
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
 
+      // Small iron ratchet pawl on the upper rim
+      ctx.save();
+      const pawlKick = node.clickFlash * 0.25;
+      ctx.translate(0, -r - 2);
+      ctx.rotate(-0.2 + pawlKick);
+      ctx.fillStyle = "#4d4239";
+      ctx.beginPath();
+      ctx.moveTo(-6, -5);
+      ctx.lineTo(8, -1);
+      ctx.lineTo(2, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#241b14";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+
+      // Brief gilt click flash ring when ratcheted
+      if (node.clickFlash > 0.02) {
+        ctx.strokeStyle = `rgba(242, 206, 112, ${node.clickFlash * 0.85})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 4 + (1 - node.clickFlash) * 10, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       ctx.restore();
     }
+  }
+
+  function updateCapstans(dt) {
+    let totalHaulForce = 0;
+    for (const node of capstanNodes) {
+      // Smoothly ease the wheel rotation toward the next ratchet tooth
+      const diff = node.targetAngle - node.angle;
+      node.angle += diff * Math.min(1, dt * 14);
+
+      // Decay click flash & winding tension
+      if (node.clickFlash > 0) {
+        node.clickFlash = Math.max(0, node.clickFlash - dt * 3.8);
+      }
+      if (node.windEnergy > 0) {
+        totalHaulForce += node.windEnergy * 88;
+        node.windEnergy = Math.max(0, node.windEnergy - dt * 0.85);
+      }
+    }
+    return totalHaulForce;
+  }
+
+  function drawHaulRopes() {
+    const endX = barge.hitchX;
+    const endY = barge.hitchY;
+
+    ctx.save();
+    for (const node of capstanNodes) {
+      const startX = node.x;
+      const startY = node.y + node.r * 0.35;
+      const taut = Math.min(1, node.windEnergy / 0.8);
+      const sag = (1 - taut) * 24 + 4;
+      const midX = (startX + endX) * 0.5;
+      const midY = (startY + endY) * 0.5 + sag;
+
+      // Rope shadow
+      ctx.strokeStyle = "rgba(42, 26, 12, 0.24)";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(startX + 1, startY + 2);
+      ctx.quadraticCurveTo(midX + 1, midY + 2, endX + 1, endY + 2);
+      ctx.stroke();
+
+      // Hemp rope (warmer & brighter when actively hauling)
+      ctx.strokeStyle = taut > 0.15 ? "#e2c07a" : "#b89660";
+      ctx.lineWidth = taut > 0.15 ? 2.4 : 1.9;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(midX, midY, endX, endY);
+      ctx.stroke();
+
+      // Subtle sepia twist dash
+      ctx.strokeStyle = "rgba(74, 48, 22, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(midX, midY, endX, endY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
   }
 
   // Target dock on the right side of the river channel
@@ -1016,11 +1130,11 @@
     ctx.restore();
   }
 
-  function updateBarge(dt) {
+  function updateBarge(dt, haulForce) {
     barge.bobPhase += dt * 1.9;
 
-    // Apply continuous leftward river current force
-    barge.vx += CURRENT_FORCE * dt;
+    // Apply continuous leftward river current force + rightward capstan haul force
+    barge.vx += (CURRENT_FORCE + haulForce) * dt;
     // Linear water drag for terminal drift velocity
     barge.vx -= barge.vx * WATER_DRAG * dt;
 
@@ -1197,11 +1311,13 @@
     lastTime = now;
     const t = now * 0.001;
 
-    updateBarge(dt);
+    const haulForce = updateCapstans(dt);
+    updateBarge(dt, haulForce);
 
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(backdrop, 0, 0);
     drawScaffoldRails();
+    drawHaulRopes();
     drawCapstanNodes();
     drawRiverChannel(t);
     drawTargetDock(t);
