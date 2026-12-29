@@ -1023,7 +1023,7 @@
     const bw = 310;
     const bh = 32;
     const bx = (W - bw) * 0.5;
-    const by = 42;
+    const by = 48;
     ctx.fillStyle = "rgba(88, 28, 16, 0.92)";
     ctx.fillRect(bx, by, bw, bh);
     ctx.strokeStyle = "#f2c15a";
@@ -1401,6 +1401,102 @@
     ctx.restore();
   }
 
+  // Drying lime plaster timer (30 seconds, wet cream -> cracked stone)
+  const PLASTER_DURATION = 30;
+  let plasterTimeLeft = PLASTER_DURATION;
+  let plasterDry = false;
+
+  function updatePlasterTimer(dt) {
+    if (barge.docked || plasterDry) return;
+    plasterTimeLeft = Math.max(0, plasterTimeLeft - dt);
+    if (plasterTimeLeft <= 0) {
+      plasterDry = true;
+    }
+  }
+
+  function lerpChannel(a, b, t) {
+    return Math.round(a + (b - a) * t);
+  }
+
+  function lerpRgb(c1, c2, t) {
+    return `rgb(${lerpChannel(c1[0], c2[0], t)}, ${lerpChannel(c1[1], c2[1], t)}, ${lerpChannel(c1[2], c2[2], t)})`;
+  }
+
+  function drawPlasterProgressBar() {
+    const progress = plasterTimeLeft / PLASTER_DURATION; // 1 = wet cream, 0 = cracked stone
+    const dryness = 1 - progress;
+
+    const bw = 380;
+    const bh = 14;
+    const bx = (W - bw) * 0.5;
+    const by = 24;
+
+    // Color shift: wet cream -> dry parchment -> cracked stone
+    const wetCream = [247, 237, 212];
+    const midParchment = [208, 186, 146];
+    const crackedStone = [132, 120, 106];
+
+    const fillColor =
+      dryness < 0.5
+        ? lerpRgb(wetCream, midParchment, dryness * 2)
+        : lerpRgb(midParchment, crackedStone, (dryness - 0.5) * 2);
+
+    ctx.save();
+
+    // Dark recessed stone trough
+    ctx.fillStyle = "rgba(54, 42, 30, 0.72)";
+    ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
+
+    // Remaining plaster fill
+    const fillW = Math.max(0, bw * progress);
+    if (fillW > 0) {
+      ctx.fillStyle = fillColor;
+      ctx.fillRect(bx, by, fillW, bh);
+
+      // Subtle glossy highlight while wet
+      if (progress > 0.35) {
+        ctx.fillStyle = `rgba(255, 252, 240, ${(progress - 0.35) * 0.45})`;
+        ctx.fillRect(bx, by + 1, fillW, 4);
+      }
+
+      // Hairline plaster cracks appearing inside the bar as it dries
+      if (dryness > 0.3) {
+        const crackAlpha = Math.min(0.65, (dryness - 0.3) * 0.95);
+        ctx.strokeStyle = `rgba(52, 42, 32, ${crackAlpha})`;
+        ctx.lineWidth = 0.9;
+        const crackCount = Math.floor(dryness * 14);
+        ctx.beginPath();
+        for (let i = 0; i < crackCount; i++) {
+          const cx = bx + ((i * 29 + 17) % Math.max(12, fillW));
+          if (cx > bx + fillW - 4) continue;
+          ctx.moveTo(cx, by + 1);
+          ctx.lineTo(cx + (i % 2 === 0 ? 4 : -4), by + bh * 0.52);
+          ctx.lineTo(cx + (i % 2 === 0 ? 1 : -2), by + bh - 1);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // Outer gilt/sepia border
+    ctx.strokeStyle = plasterDry ? "#6b5d4f" : "#c79e54";
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(bx - 2, by - 2, bw + 4, bh + 4);
+
+    // Left label
+    ctx.fillStyle = "#3c2411";
+    ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText("LIME PLASTER", bx - 10, by + bh * 0.5 + 0.5);
+
+    // Right countdown readout
+    ctx.textAlign = "left";
+    ctx.fillStyle = plasterDry ? "#7a2c1c" : "#3c2411";
+    ctx.fillText(plasterDry ? "DRY" : `${plasterTimeLeft.toFixed(1)}s`, bx + bw + 10, by + bh * 0.5 + 0.5);
+
+    ctx.restore();
+  }
+
   let lastTime = performance.now();
 
   function render(now) {
@@ -1408,6 +1504,7 @@
     lastTime = now;
     const t = now * 0.001;
 
+    updatePlasterTimer(dt);
     const haulForce = updateCapstans(dt);
     updateBarge(dt, haulForce);
 
@@ -1421,6 +1518,7 @@
     drawTargetDock(t);
     drawBarge(t);
     drawDustMotes(t);
+    drawPlasterProgressBar();
     drawFrescoBorder();
     requestAnimationFrame(render);
   }
